@@ -119,7 +119,7 @@ server {
     experimental {
         credential_acquisition {
             acceptable_evidence = ["application/vnd.veraison.tsm-report+cbor"]
-            ear_max_age = "2m"
+            ear_max_age = "120s"
             ear_skew = "5s"
             client_cert_path = "/run/spire/tls/server-client.crt"
             client_key_path = "/run/spire/tls/server-client.key"
@@ -137,7 +137,7 @@ server {
                 mode = "enroll"
                 credential_types = ["x509"]
                 freshness_kind = "present-nonce"
-                expires_in = "5m"
+                expires_in = "300s"
                 verifiers = ["veraison"]
                 acceptable_csk = ["ecdsa-p256-sha256"]
                 # the launch measurements admitted, 48 octets each as hex
@@ -163,7 +163,8 @@ server {
 The settings are those of the CAS Server Plug-in, and
 [its document](https://github.com/TWI-Unified-Model/tacra/blob/main/casserver/README.md#configuration)
 describes each of them. Every duration is a string with its unit, as elsewhere
-in the configuration of SPIRE: `2m`, `90s`.
+in the configuration of SPIRE: `120s`, `2m`. The example writes seconds, as
+the document of the plug-in does.
 
 SPIRE Server mints the X509-SVID with its own CA. It refuses a configuration
 with a `credential_authority`, or with a `certificate_name` or a
