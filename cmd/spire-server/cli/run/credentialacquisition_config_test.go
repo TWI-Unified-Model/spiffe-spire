@@ -81,7 +81,7 @@ plugins {
 	require.Len(t, ca.Target, 1)
 	require.Equal(t, &credentialacquisition.TargetConfig{
 		Mode: "enroll", CredentialTypes: []constants.CredentialType{"x509"}, FreshnessKind: "present-nonce", ExpiresIn: "5m",
-		Verifiers: []string{"veraison"}, AcceptableCSK: []string{"ecdsa-p256-sha256"}, Measurements: []string{"a0a1a2"},
+		Verifiers: []string{"veraison"}, AcceptableCSKAlgorithms: []string{"ecdsa-p256-sha256"}, Measurements: []string{"a0a1a2"},
 	}, ca.Target["spiffe://example.org"])
 	require.Equal(t, &credentialacquisition.SecretVaultConfig{SecretVaultKind: "json", URL: "https://localhost:9102", CAPath: "/certs/root.crt",
 		ClientCertPath: "/certs/conduit.crt", ClientKeyPath: "/certs/conduit.key"}, ca.SecretVault)

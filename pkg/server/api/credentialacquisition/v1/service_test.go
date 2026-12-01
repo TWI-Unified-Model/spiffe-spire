@@ -172,12 +172,12 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 	ctx := context.Background()
 
 	st.acquirer.initiateResult = &acquisition.InitiationResult{
-		Mode:               constants.CredentialAcquisitionModeEnroll,
-		FreshnessKind:      constants.FreshnessKindPresentNonce,
-		Handle:             testHandle,
-		ExpiresInSeconds:   300,
-		AcceptableCSK:      []string{"ecdsa-p256-sha256"},
-		AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
+		Mode:                    constants.CredentialAcquisitionModeEnroll,
+		FreshnessKind:           constants.FreshnessKindPresentNonce,
+		Handle:                  testHandle,
+		ExpiresInSeconds:        300,
+		AcceptableCSKAlgorithms: []string{"ecdsa-p256-sha256"},
+		AcceptableEvidence:      []string{"application/vnd.veraison.tsm-report+cbor"},
 	}
 
 	t.Run("missing entry ID", func(t *testing.T) {
@@ -212,7 +212,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 			AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
 		}, resp)
 		require.Equal(t, &acquisition.Initiation{
-			EntryID: "entry-1", AgentID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
+			WorkloadID: "entry-1", ClientID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
 		}, st.acquirer.lastInitiation)
 	})
 }
@@ -263,7 +263,7 @@ func TestEnrollCredential(t *testing.T) {
 		resp, err := st.client.EnrollCredential(ctx, req)
 		require.NoError(t, err)
 		require.Equal(t, &acquisition.Enrollment{
-			EntryID: "entry-1", AgentID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
+			WorkloadID: "entry-1", ClientID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
 			FreshnessKind: constants.FreshnessKindPresentNonce, FreshnessElement: testHandle, CSR: csrDER, Evidence: []byte("evidence"),
 			EvidenceProfile: "application/vnd.veraison.tsm-report+cbor", BindingMethod: "binding-input", BindingHash: "sha512",
 		}, st.acquirer.lastEnrollment)
@@ -332,7 +332,7 @@ func TestRetrieveCredential(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, container, resp.EncryptedCredentialBundle)
 		require.Equal(t, &acquisition.Retrieval{
-			EntryID: "entry-1", AgentID: agentID.String(), Target: "https://api.example", CredentialType: "jwt",
+			WorkloadID: "entry-1", ClientID: agentID.String(), Target: "https://api.example", CredentialType: "jwt",
 			FreshnessKind: constants.FreshnessKindPresentNonce, FreshnessElement: testHandle, CEKPub: []byte("cek"), Evidence: []byte("evidence"),
 			BindingMethod: "binding-input", BindingHash: "sha512",
 		}, st.acquirer.lastRetrieval)
