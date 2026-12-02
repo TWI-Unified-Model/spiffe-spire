@@ -408,8 +408,9 @@ func mergeInput(fileInput *Config, cliInput *serverConfig) (*Config, error) {
 
 // checkCredentialAuthority refuses the settings of the CAS Server Plug-in for
 // a host that has no CA of its own. SPIRE Server mints the X509-SVID with its
-// own CA: a Credential Authority in its configuration would mint nothing, and
-// the name and the validity of a certificate would be read by no one.
+// own CA: a Credential Authority in its configuration would not mint any
+// certificate, and no component would read the name and the validity of a
+// certificate.
 func checkCredentialAuthority(c *credentialacquisition.Config) error {
 	if c.CredentialAuthority != nil {
 		return errors.New("credential_acquisition: credential_authority does not apply: SPIRE Server mints with its own CA")

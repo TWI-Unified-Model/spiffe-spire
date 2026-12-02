@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
@@ -248,6 +249,9 @@ func TestEnrollCredential(t *testing.T) {
 	csrDER, key := testCSR(t)
 	csr, err := x509.ParseCertificateRequest(csrDER)
 	require.NoError(t, err)
+	// measurement stands for the launch measurement that the Attestation
+	// Results report: three octets, which this test only finds again in the
+	// audit record.
 	measurement := []byte{0xa0, 0xa1, 0xa2}
 
 	req := &credentialacquisitionv1.EnrollCredentialRequest{
@@ -311,7 +315,7 @@ func TestEnrollCredential(t *testing.T) {
 				require.Equal(t, "success", e.Data[telemetry.Status])
 				require.Equal(t, "entry-1", e.Data[telemetry.RegistrationID])
 				require.Equal(t, "veraison", e.Data["verifier"])
-				require.Equal(t, "a0a1a2", e.Data["measurement"])
+				require.Equal(t, hex.EncodeToString(measurement), e.Data["measurement"])
 				require.Equal(t, workloadID.String(), e.Data[telemetry.SPIFFEID])
 			}
 		}

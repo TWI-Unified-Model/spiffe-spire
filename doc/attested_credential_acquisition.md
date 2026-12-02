@@ -78,8 +78,8 @@ The Agent also serves the Credential Acquisition API of TACRA as its gRPC
 service defines it, `caapi.v1.CredentialAcquisitionService` of the TACRA
 repository, on the socket of the Workload API. A Workload that uses the
 Credential Acquisition Interface of TACRA reaches the Agent with it, as it
-reaches any other Credential Acquisition System Client, and needs no code of
-SPIRE.
+reaches any other Credential Acquisition System Client, and needs no SPIRE
+code.
 
 | CAAPI call | Workload API call |
 | --- | --- |
@@ -89,19 +89,29 @@ SPIRE.
 
 Each call is the Workload API call with the CAAPI messages: the
 Agent attests the caller, picks its registration entry and forwards the call
-to the Server in the same way, and the refusals are the same. Three things
-differ, because the CAAPI messages differ:
+to the Server in the same way, and the refusals of the Workload API call are
+the same. Three things differ, because the CAAPI messages differ:
 
-- An initiation answers with one CSK algorithm, ECDSA P-256, or with one CEK
-  suite: the hybrid suite of the container when the Server accepts it.
+- An initiation answers with one CSK algorithm or with one CEK suite: the
+  first entry of the policy of the Agent that the Server accepts. The policy
+  allows ECDSA P-256 for the CSK and, for the CEK, the hybrid suite of the
+  container first and the P-256 suite second.
 - An enrollment answers with the X509-SVID and its chain as a PEM certificate
   bundle, leaf first, without the bundle of the trust domain.
 - A request names no binding: the Agent declares `binding-input` and `sha512`.
 
+CAAPI adds refusals of its own, for an answer of the Server that it cannot
+carry to the Workload. When the Server does not accept any entry of the
+policy, the Agent refuses the initiation with `FailedPrecondition`, and the
+refusal names what the Server accepts and what the policy allows. The Agent
+refuses with `Internal` a mode that is not supported by TACRA, a Freshness
+Kind that is not defined by TACRA, and an X509-SVID that is not a certificate
+chain.
+
 The security header of the Workload API, `workload.spiffe.io: true`, is
-required for the Workload API methods only: a CAAPI call carries none. CAAPI
-connections are counted as Workload API connections. The Agent serves CAAPI
-whenever it serves the Workload API.
+required for the Workload API methods only: a CAAPI call does not carry it.
+CAAPI connections are counted as Workload API connections. The Agent serves
+CAAPI whenever it serves the Workload API.
 
 ## Who decides what
 
@@ -119,7 +129,7 @@ server {
     experimental {
         credential_acquisition {
             acceptable_evidence = ["application/vnd.veraison.tsm-report+cbor"]
-            ear_max_age = "120s"
+            ear_max_age = "2m"
             ear_skew = "5s"
             client_cert_path = "/run/spire/tls/server-client.crt"
             client_key_path = "/run/spire/tls/server-client.key"
@@ -137,7 +147,7 @@ server {
                 mode = "enroll"
                 credential_types = ["x509"]
                 freshness_kind = "present-nonce"
-                expires_in = "300s"
+                expires_in = "5m"
                 verifiers = ["veraison"]
                 acceptable_csk = ["ecdsa-p256-sha256"]
                 # the launch measurements admitted, 48 octets each as hex
@@ -163,8 +173,7 @@ server {
 The settings are those of the CAS Server Plug-in, and
 [its document](https://github.com/TWI-Unified-Model/tacra/blob/main/casserver/README.md#configuration)
 describes each of them. Every duration is a string with its unit, as elsewhere
-in the configuration of SPIRE: `120s`, `2m`. The example writes seconds, as
-the document of the plug-in does.
+in the SPIRE configuration: `2m`, `90s`.
 
 SPIRE Server mints the X509-SVID with its own CA. It refuses a configuration
 with a `credential_authority`, or with a `certificate_name` or a
@@ -185,7 +194,9 @@ line comes from.
   the Agent cannot use. The rate limiter logs nothing in the handler; its
   refusal is the status it returns, as for every other call. A Workload with no
   registration entry is logged by `logNoIdentityIssued`, the helper the other
-  calls use. A success is logged at debug with the fields of the result.
+  calls use. A success is logged at debug with the fields of the result. CAAPI
+  logs each refusal that it adds with the logger of the call and the message
+  of the handler for that call.
 - The Server API: `MakeErr` logs and returns every refusal; the audit fields of
   the call go through `AddRPCAuditFields`, and `AuditRPC` emits the audit line.
   A success is logged at debug with the fields of the result, as `MintX509SVID`
