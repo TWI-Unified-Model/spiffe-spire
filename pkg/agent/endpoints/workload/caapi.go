@@ -19,8 +19,8 @@ import (
 // of github.com/TWI-Unified-Model/tacra, on the Workload API endpoint of the
 // Agent. A Workload that uses the Credential Acquisition Interface of TACRA
 // reaches the Agent with it, as it reaches any other Credential Acquisition
-// System Client. Each call is the call of the same name of the Workload API,
-// with the messages of CAAPI: the Agent attests the caller, picks its
+// System Client. Each call is the Workload API call of the same name, with
+// the CAAPI messages: the Agent attests the caller, picks its
 // registration entry and forwards the call to the Server in the same way.
 type CAAPI struct {
 	caapiv1.UnimplementedCredentialAcquisitionServiceServer
@@ -89,6 +89,8 @@ func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.Init
 		case slices.Contains(resp.AcceptableCek, container.AcceptableDHKEMP256):
 			out.EncryptionAlgorithm = caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_ECDH_P256.Enum()
 		}
+	default:
+		return nil, status.Errorf(codes.Internal, "the Server answered the mode %v; the allowed modes are enroll and retrieve", resp.Mode)
 	}
 	return out, nil
 }

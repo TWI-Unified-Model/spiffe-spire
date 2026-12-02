@@ -52,6 +52,13 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			expectMsg:  "Credential Type 99 is not defined by TACRA",
 		},
 		{
+			name:       "a mode of the Server that is neither enroll nor retrieve",
+			req:        &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{FreshnessKind: types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE, FreshnessHandle: []byte("0123456789abcdef")},
+			expectCode: codes.Internal,
+			expectMsg:  "the Server answered the mode CREDENTIAL_ACQUISITION_MODE_UNSPECIFIED; the allowed modes are enroll and retrieve",
+		},
+		{
 			name:       "the refusal of the Server reaches the Workload as it is",
 			req:        &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://other.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
 			managerErr: status.Error(codes.PermissionDenied, "unsupported Target"),

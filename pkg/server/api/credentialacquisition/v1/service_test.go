@@ -215,6 +215,30 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 			WorkloadID: "entry-1", ClientID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
 		}, st.acquirer.lastInitiation)
 	})
+	t.Run("success in retrieve mode", func(t *testing.T) {
+		enroll := st.acquirer.initiateResult
+		defer func() { st.acquirer.initiateResult = enroll }()
+		st.acquirer.initiateResult = &acquisition.InitiationResult{
+			Mode:                constants.CredentialAcquisitionModeRetrieve,
+			FreshnessKind:       constants.FreshnessKindPresentNonce,
+			Handle:              testHandle,
+			ExpiresInSeconds:    300,
+			AcceptableCEKSuites: []string{"MLKEM768-P256+HKDF-SHA256+AES-256-GCM"},
+			AcceptableEvidence:  []string{"application/vnd.veraison.tsm-report+cbor"},
+		}
+		resp, err := st.client.InitiateCredentialAcquisition(ctx, &credentialacquisitionv1.InitiateCredentialAcquisitionRequest{
+			EntryId: "entry-1", Target: td.IDString(), CredentialType: types.CredentialType_CREDENTIAL_TYPE_JWT,
+		})
+		require.NoError(t, err)
+		spiretest.AssertProtoEqual(t, &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+			Mode:               types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
+			FreshnessKind:      types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+			FreshnessHandle:    testHandle,
+			ExpiresIn:          300,
+			AcceptableCek:      []string{"MLKEM768-P256+HKDF-SHA256+AES-256-GCM"},
+			AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
+		}, resp)
+	})
 }
 
 func TestEnrollCredential(t *testing.T) {

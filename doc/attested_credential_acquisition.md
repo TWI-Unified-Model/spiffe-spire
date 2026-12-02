@@ -81,16 +81,16 @@ Credential Acquisition Interface of TACRA reaches the Agent with it, as it
 reaches any other Credential Acquisition System Client, and needs no code of
 SPIRE.
 
-| Call of CAAPI | Call of the Workload API |
+| CAAPI call | Workload API call |
 | --- | --- |
 | `InitiateRemoteAttestation` | `InitiateCredentialAcquisition` |
 | `EnrollCredential` | `EnrollCredential` |
 | `RetrieveCredential` | `RetrieveCredential` |
 
-Each call is the call of the Workload API with the messages of CAAPI: the
+Each call is the Workload API call with the CAAPI messages: the
 Agent attests the caller, picks its registration entry and forwards the call
 to the Server in the same way, and the refusals are the same. Three things
-differ, because the messages of CAAPI differ:
+differ, because the CAAPI messages differ:
 
 - An initiation answers with one CSK algorithm, ECDSA P-256, or with one CEK
   suite: the hybrid suite of the container when the Server accepts it.
@@ -99,9 +99,9 @@ differ, because the messages of CAAPI differ:
 - A request names no binding: the Agent declares `binding-input` and `sha512`.
 
 The security header of the Workload API, `workload.spiffe.io: true`, is
-required for the methods of the Workload API only: a call of CAAPI carries
-none. The connections of CAAPI count as connections of the Workload API. The
-Agent serves CAAPI whenever it serves the Workload API.
+required for the Workload API methods only: a CAAPI call carries none. CAAPI
+connections are counted as Workload API connections. The Agent serves CAAPI
+whenever it serves the Workload API.
 
 ## Who decides what
 
@@ -109,8 +109,8 @@ The Verifier owns the appraisal of the Evidence, the Server its own policy as
 the Relying Party, and the Secret Vault the release of a credential. The part
 of the Server is the CAS Server Plug-in, which SPIRE Server hosts, and
 [the document of the plug-in](https://github.com/TWI-Unified-Model/tacra/blob/main/casserver/README.md)
-describes it: who decides what, each setting, the platform rule, the points of
-extension, the refusals and what is logged.
+describes it: who decides what, each setting, the platform rule, the extension
+points, the refusals and what is logged.
 
 ## Configuration
 
@@ -230,5 +230,5 @@ The Server issues present-nonce Handles; a Target in retrieve mode uses the
 Freshness Kind its Secret Vault answers. Enrollment mints `x509`; `wic` is named
 and not minted yet. The Server speaks to one kind of Verifier, `veraison`, and
 to two kinds of Secret Vault, `json` and `hashicorp`; another is a new
-implementation at its point of extension in the plug-in. The policy is a table
+implementation at its extension point in the plug-in. The policy is a table
 keyed by the Target name.

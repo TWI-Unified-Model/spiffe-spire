@@ -14,8 +14,8 @@ import (
 )
 
 // caapiServiceName is the gRPC service of the Credential Acquisition API of
-// TACRA. The Workload API handler serves it, so its connections count as
-// connections of the Workload API.
+// TACRA. The Workload API handler serves it, so its connections are counted
+// as Workload API connections.
 var caapiServiceName = caapiv1.CredentialAcquisitionService_ServiceDesc.ServiceName
 
 func withPerServiceConnectionMetrics(metrics telemetry.Metrics) middleware.Middleware {

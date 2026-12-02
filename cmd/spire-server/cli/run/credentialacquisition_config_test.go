@@ -24,7 +24,7 @@ server {
     experimental {
         credential_acquisition {
             acceptable_evidence = ["application/vnd.veraison.tsm-report+cbor"]
-            ear_max_age = "2m"
+            ear_max_age = "120s"
             client_cert_path = "/certs/server.crt"
             client_key_path = "/certs/server.key"
             verifier "veraison" {
@@ -39,7 +39,7 @@ server {
                 mode = "enroll"
                 credential_types = ["x509"]
                 freshness_kind = "present-nonce"
-                expires_in = "5m"
+                expires_in = "300s"
                 verifiers = ["veraison"]
                 acceptable_csk = ["ecdsa-p256-sha256"]
                 measurements = ["a0a1a2"]
@@ -71,7 +71,7 @@ plugins {
 	ca := c.Server.Experimental.CredentialAcquisition
 	require.NotNil(t, ca)
 	require.Equal(t, []string{"application/vnd.veraison.tsm-report+cbor"}, ca.AcceptableEvidence)
-	require.Equal(t, "2m", ca.EARMaxAge)
+	require.Equal(t, "120s", ca.EARMaxAge)
 	require.Equal(t, "/certs/server.crt", ca.ClientCertPath)
 	require.Len(t, ca.Verifier, 1)
 	require.Equal(t, &credentialacquisition.VerifierConfig{
@@ -80,7 +80,7 @@ plugins {
 	}, ca.Verifier["veraison"])
 	require.Len(t, ca.Target, 1)
 	require.Equal(t, &credentialacquisition.TargetConfig{
-		Mode: "enroll", CredentialTypes: []constants.CredentialType{"x509"}, FreshnessKind: "present-nonce", ExpiresIn: "5m",
+		Mode: "enroll", CredentialTypes: []constants.CredentialType{"x509"}, FreshnessKind: "present-nonce", ExpiresIn: "300s",
 		Verifiers: []string{"veraison"}, AcceptableCSKAlgorithms: []string{"ecdsa-p256-sha256"}, Measurements: []string{"a0a1a2"},
 	}, ca.Target["spiffe://example.org"])
 	require.Equal(t, &credentialacquisition.SecretVaultConfig{SecretVaultKind: "json", URL: "https://localhost:9102", CAPath: "/certs/root.crt",
@@ -124,7 +124,7 @@ func TestCredentialAcquisitionRefusesCredentialAuthority(t *testing.T) {
 		},
 		{
 			name:   "the validity of a certificate",
-			change: func(c *credentialacquisition.Config) { c.Target[target].CertificateValidity = "1h" },
+			change: func(c *credentialacquisition.Config) { c.Target[target].CertificateValidity = "3600s" },
 			expect: refused,
 		},
 	} {
