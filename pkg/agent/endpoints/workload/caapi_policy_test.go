@@ -11,10 +11,10 @@ import (
 )
 
 // The policy decides, not the order in which the Server lists what it
-// accepts: the first allowed CEK suite that the Server accepts is the one of
-// the Retrieval.
+// accepts: the first allowed CEK algorithm that the Server accepts is the one
+// of the Retrieval.
 func TestCAAPIPolicyOrder(t *testing.T) {
-	hybrid, p256 := defaultCAAPIPolicy().cekSuites[0], defaultCAAPIPolicy().cekSuites[1]
+	hybrid, p256 := defaultCAAPIPolicy().cekAlgorithms[0], defaultCAAPIPolicy().cekAlgorithms[1]
 	both := []string{container.AcceptableDHKEMP256, container.AcceptableMLKEM768P256}
 	for _, tt := range []struct {
 		name       string
@@ -23,26 +23,26 @@ func TestCAAPIPolicyOrder(t *testing.T) {
 		expect     caapiv1.EncryptionAlgorithm
 	}{
 		{
-			name:       "the hybrid suite first, and the Server accepts both",
-			policy:     caapiPolicy{cekSuites: []caapiCEKSuite{hybrid, p256}},
+			name:       "MLKEM768-P256 first, and the Server accepts both",
+			policy:     caapiPolicy{cekAlgorithms: []caapiCEKAlgorithm{hybrid, p256}},
 			acceptable: both,
 			expect:     caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_MLKEM768_P256,
 		},
 		{
-			name:       "the hybrid suite first, and the Server accepts the P-256 suite only",
-			policy:     caapiPolicy{cekSuites: []caapiCEKSuite{hybrid, p256}},
+			name:       "MLKEM768-P256 first, and the Server accepts ECDH P-256 only",
+			policy:     caapiPolicy{cekAlgorithms: []caapiCEKAlgorithm{hybrid, p256}},
 			acceptable: both[:1],
 			expect:     caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_ECDH_P256,
 		},
 		{
-			name:       "the P-256 suite first, and the Server accepts both",
-			policy:     caapiPolicy{cekSuites: []caapiCEKSuite{p256, hybrid}},
+			name:       "ECDH P-256 first, and the Server accepts both",
+			policy:     caapiPolicy{cekAlgorithms: []caapiCEKAlgorithm{p256, hybrid}},
 			acceptable: both,
 			expect:     caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_ECDH_P256,
 		},
 		{
-			name:       "the P-256 suite only, and the Server accepts both",
-			policy:     caapiPolicy{cekSuites: []caapiCEKSuite{p256}},
+			name:       "ECDH P-256 only, and the Server accepts both",
+			policy:     caapiPolicy{cekAlgorithms: []caapiCEKAlgorithm{p256}},
 			acceptable: both,
 			expect:     caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_ECDH_P256,
 		},
@@ -54,11 +54,11 @@ func TestCAAPIPolicyOrder(t *testing.T) {
 		})
 	}
 
-	// A policy that allows the hybrid suite only does not fall back to a
-	// suite that it does not list.
-	_, err := caapiPolicy{cekSuites: []caapiCEKSuite{hybrid}}.encryptionAlgorithm(both[:1])
+	// A policy that allows MLKEM768-P256 only does not fall back to an
+	// algorithm that it does not list.
+	_, err := caapiPolicy{cekAlgorithms: []caapiCEKAlgorithm{hybrid}}.encryptionAlgorithm(both[:1])
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
-	require.Equal(t, `the Server accepts the CEK suites ["DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]; `+
+	require.Equal(t, `the Server accepts the CEK algorithms ["DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]; `+
 		`the policy of the Agent allows ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM"]`, status.Convert(err).Message())
 }
 
@@ -67,7 +67,7 @@ func TestCAAPIPolicyOrder(t *testing.T) {
 func TestDefaultCAAPIPolicy(t *testing.T) {
 	policy := defaultCAAPIPolicy()
 	require.NotEmpty(t, policy.cskAlgorithms)
-	require.NotEmpty(t, policy.cekSuites)
+	require.NotEmpty(t, policy.cekAlgorithms)
 
 	seen := map[string]bool{}
 	for _, algorithm := range policy.cskAlgorithms {
@@ -77,11 +77,11 @@ func TestDefaultCAAPIPolicy(t *testing.T) {
 		require.Contains(t, caapiv1.SigningAlgorithm_name, int32(algorithm.caapi))
 		require.NotEqual(t, caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_UNSPECIFIED, algorithm.caapi)
 	}
-	for _, suite := range policy.cekSuites {
-		require.NotEmpty(t, suite.name)
-		require.False(t, seen[suite.name], "the CEK suite %q is listed twice", suite.name)
-		seen[suite.name] = true
-		require.Contains(t, caapiv1.EncryptionAlgorithm_name, int32(suite.caapi))
-		require.NotEqual(t, caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_UNSPECIFIED, suite.caapi)
+	for _, algorithm := range policy.cekAlgorithms {
+		require.NotEmpty(t, algorithm.name)
+		require.False(t, seen[algorithm.name], "the CEK algorithm %q is listed twice", algorithm.name)
+		seen[algorithm.name] = true
+		require.Contains(t, caapiv1.EncryptionAlgorithm_name, int32(algorithm.caapi))
+		require.NotEqual(t, caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_UNSPECIFIED, algorithm.caapi)
 	}
 }

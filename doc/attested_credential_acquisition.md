@@ -92,10 +92,10 @@ Agent attests the caller, picks its registration entry and forwards the call
 to the Server in the same way, and the refusals of the Workload API call are
 the same. Three things differ, because the CAAPI messages differ:
 
-- An initiation answers with one CSK algorithm or with one CEK suite: the
+- An initiation answers with one CSK algorithm or with one CEK algorithm: the
   first entry of the policy of the Agent that the Server accepts. The policy
-  allows ECDSA P-256 for the CSK and, for the CEK, the hybrid suite of the
-  container first and the P-256 suite second.
+  allows ECDSA P-256 for the CSK and, for the CEK, MLKEM768-P256, the hybrid
+  KEM of the container, first and ECDH P-256 second.
 - An enrollment answers with the X509-SVID and its chain as a PEM certificate
   bundle, leaf first, without the bundle of the trust domain.
 - A request names no binding: the Agent declares `binding-input` and `sha512`.

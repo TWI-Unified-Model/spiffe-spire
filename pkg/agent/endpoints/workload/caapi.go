@@ -28,7 +28,7 @@ type CAAPI struct {
 }
 
 // NewCAAPI serves CAAPI with the Workload API handler of the Agent, and with
-// the default policy for the CSK algorithms and the CEK suites.
+// the default policy for the CSK algorithms and the CEK algorithms.
 func NewCAAPI(handler *Handler) *CAAPI {
 	return &CAAPI{handler: handler, policy: defaultCAAPIPolicy()}
 }
@@ -62,7 +62,7 @@ func refused(ctx context.Context, msg string, err error) error {
 // and Retrieve modes are supported by TACRA. The answer of the Server is an
 // error when it names another mode, when it names a Freshness Kind that is
 // not defined by TACRA, or when it does not name any CSK algorithm or CEK
-// suite that the policy allows.
+// algorithm that the policy allows.
 func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.InitiateCredentialAcquistionRequest) (*caapiv1.InitiateCredentialAcquisitionResponse, error) {
 	credentialType, err := caapiCredentialType(req.GetCredentialType())
 	if err != nil {

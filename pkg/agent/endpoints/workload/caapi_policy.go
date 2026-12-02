@@ -9,12 +9,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// caapiPolicy lists the CSK algorithms and the CEK suites that the Agent
+// caapiPolicy lists the CSK algorithms and the CEK algorithms that the Agent
 // allows in a CAAPI initiation, each list in the order of preference. An
 // initiation answers with the first entry of a list that the Server accepts.
 type caapiPolicy struct {
 	cskAlgorithms []caapiCSKAlgorithm
-	cekSuites     []caapiCEKSuite
+	cekAlgorithms []caapiCEKAlgorithm
 }
 
 // caapiCSKAlgorithm is a CSK algorithm: its name among the acceptable CSK
@@ -24,9 +24,9 @@ type caapiCSKAlgorithm struct {
 	caapi caapiv1.SigningAlgorithm
 }
 
-// caapiCEKSuite is a CEK suite: its name among the acceptable CEK suites of
-// the Server, and its value in CAAPI.
-type caapiCEKSuite struct {
+// caapiCEKAlgorithm is a CEK algorithm: its name among the acceptable CEK
+// algorithms of the Server, and its value in CAAPI.
+type caapiCEKAlgorithm struct {
 	name  string
 	caapi caapiv1.EncryptionAlgorithm
 }
@@ -36,14 +36,14 @@ type caapiCEKSuite struct {
 const cskECDSAP256 = "ecdsa-p256-sha256"
 
 // defaultCAAPIPolicy allows every algorithm that both the Server and CAAPI
-// define: ECDSA P-256 for the CSK and, for the CEK, the hybrid suite of the
-// hpke-base container first and the P-256 suite second.
+// define: ECDSA P-256 for the CSK and, for the CEK, MLKEM768-P256, the hybrid
+// KEM of the hpke-base container, first and ECDH P-256 second.
 func defaultCAAPIPolicy() caapiPolicy {
 	return caapiPolicy{
 		cskAlgorithms: []caapiCSKAlgorithm{
 			{name: cskECDSAP256, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P256},
 		},
-		cekSuites: []caapiCEKSuite{
+		cekAlgorithms: []caapiCEKAlgorithm{
 			{name: container.AcceptableMLKEM768P256, caapi: caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_MLKEM768_P256},
 			{name: container.AcceptableDHKEMP256, caapi: caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_ECDH_P256},
 		},
@@ -66,18 +66,18 @@ func (p caapiPolicy) signingAlgorithm(acceptable []string) (caapiv1.SigningAlgor
 		"the Server accepts the CSK algorithms %q; the policy of the Agent allows %q", acceptable, allowed)
 }
 
-// encryptionAlgorithm maps the CEK suites that the Server accepts for a
+// encryptionAlgorithm maps the CEK algorithms that the Server accepts for a
 // Retrieval against the policy, and returns the first entry of the policy
 // among them. It is an error when the Server does not accept any of the
-// allowed CEK suites.
+// allowed CEK algorithms.
 func (p caapiPolicy) encryptionAlgorithm(acceptable []string) (caapiv1.EncryptionAlgorithm, error) {
-	allowed := make([]string, 0, len(p.cekSuites))
-	for _, suite := range p.cekSuites {
-		if slices.Contains(acceptable, suite.name) {
-			return suite.caapi, nil
+	allowed := make([]string, 0, len(p.cekAlgorithms))
+	for _, algorithm := range p.cekAlgorithms {
+		if slices.Contains(acceptable, algorithm.name) {
+			return algorithm.caapi, nil
 		}
-		allowed = append(allowed, suite.name)
+		allowed = append(allowed, algorithm.name)
 	}
 	return caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_UNSPECIFIED, status.Errorf(codes.FailedPrecondition,
-		"the Server accepts the CEK suites %q; the policy of the Agent allows %q", acceptable, allowed)
+		"the Server accepts the CEK algorithms %q; the policy of the Agent allows %q", acceptable, allowed)
 }

@@ -27,8 +27,8 @@ import (
 // The three CAAPI calls are the Workload API calls of the same name with the
 // CAAPI messages. These tests cover what CAAPI adds: the translation of the
 // messages in both directions, and the policy for the CSK algorithms and the
-// CEK suites. What the Workload API does with a call is covered by the tests
-// of its handler.
+// CEK algorithms. What the Workload API does with a call is covered by the
+// tests of its handler.
 
 // refusedByCAAPI is the log line of a refusal that CAAPI adds to the refusals
 // of the Workload API: the logger of the call, with the error that the
@@ -46,7 +46,8 @@ func refusedByCAAPI(method, msg string, code codes.Code, desc string) []spiretes
 }
 
 // The Freshness Kind 99, the CSK algorithm "ecdsa-p384-sha384" and the CEK
-// suite with X25519 are invented for these cases: TACRA does not define them.
+// algorithm with X25519 are invented for these cases: TACRA does not define
+// them.
 
 func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 	ca := testca.New(t, td)
@@ -158,7 +159,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			expectMsg:  `the Server accepts the CSK algorithms []; the policy of the Agent allows ["ecdsa-p256-sha256"]`,
 		},
 		{
-			name: "retrieve: the hybrid suite of the container first",
+			name: "retrieve: MLKEM768-P256 first, when the Server accepts both CEK algorithms",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_JWT},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
@@ -179,7 +180,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			},
 		},
 		{
-			name: "retrieve: the P-256 suite when the Server does not accept any other",
+			name: "retrieve: ECDH P-256 when the Server does not accept any other CEK algorithm",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_API_KEY},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
@@ -200,7 +201,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			},
 		},
 		{
-			name: "retrieve: the Server does not accept any of the allowed CEK suites",
+			name: "retrieve: the Server does not accept any of the allowed CEK algorithms",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_JWT},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
@@ -209,11 +210,11 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 				AcceptableCek:   []string{"DHKEM(X25519, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"},
 			},
 			expectCode: codes.FailedPrecondition,
-			expectMsg: `the Server accepts the CEK suites ["DHKEM(X25519, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]; ` +
+			expectMsg: `the Server accepts the CEK algorithms ["DHKEM(X25519, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]; ` +
 				`the policy of the Agent allows ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM" "DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]`,
 		},
 		{
-			name: "retrieve: the Server does not name any CEK suite",
+			name: "retrieve: the Server does not name any CEK algorithm",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_JWT},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
@@ -221,7 +222,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 				FreshnessHandle: testHandle,
 			},
 			expectCode: codes.FailedPrecondition,
-			expectMsg: `the Server accepts the CEK suites []; ` +
+			expectMsg: `the Server accepts the CEK algorithms []; ` +
 				`the policy of the Agent allows ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM" "DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]`,
 		},
 	} {
