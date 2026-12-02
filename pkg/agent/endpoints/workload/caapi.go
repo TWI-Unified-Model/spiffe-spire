@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
-	"slices"
 
 	"github.com/TWI-Unified-Model/tacra/constants"
-	"github.com/TWI-Unified-Model/tacra/container"
 	caapiv1 "github.com/TWI-Unified-Model/tacra/gen/go/caapi/v1"
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
+	"github.com/spiffe/spire/pkg/agent/api/rpccontext"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -24,18 +23,15 @@ import (
 // registration entry and forwards the call to the Server in the same way.
 type CAAPI struct {
 	caapiv1.UnimplementedCredentialAcquisitionServiceServer
-
 	handler *Handler
+	policy  caapiPolicy
 }
 
-// NewCAAPI serves CAAPI with the Workload API handler of the Agent.
+// NewCAAPI serves CAAPI with the Workload API handler of the Agent, and with
+// the default policy for the CSK algorithms and the CEK suites.
 func NewCAAPI(handler *Handler) *CAAPI {
-	return &CAAPI{handler: handler}
+	return &CAAPI{handler: handler, policy: defaultCAAPIPolicy()}
 }
-
-// cskECDSAP256 is the name, among the acceptable CSK algorithms of an
-// initiation, of the one CSK algorithm that CAAPI and the Server share.
-const cskECDSAP256 = "ecdsa-p256-sha256"
 
 var caapiCredentialTypes = map[caapiv1.CredentialType]workload.CredentialType{
 	caapiv1.CredentialType_CREDENTIAL_TYPE_X509:    workload.CredentialType_CREDENTIAL_TYPE_X509,
@@ -54,7 +50,19 @@ func caapiCredentialType(t caapiv1.CredentialType) (workload.CredentialType, err
 	return credentialType, nil
 }
 
-// InitiateRemoteAttestation is Initiate-Credential-Acquisition.
+// refused logs a refusal that CAAPI adds to the refusals of the Workload API,
+// with the logger of the call and the message of the Workload API handler for
+// that call, and returns it for the Workload.
+func refused(ctx context.Context, msg string, err error) error {
+	rpccontext.Logger(ctx).WithError(err).Error(msg)
+	return err
+}
+
+// InitiateRemoteAttestation is Initiate-Credential-Acquisition. Only Enroll
+// and Retrieve modes are supported by TACRA. The answer of the Server is an
+// error when it names another mode, when it names a Freshness Kind that is
+// not defined by TACRA, or when it does not name any CSK algorithm or CEK
+// suite that the policy allows.
 func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.InitiateCredentialAcquistionRequest) (*caapiv1.InitiateCredentialAcquisitionResponse, error) {
 	credentialType, err := caapiCredentialType(req.GetCredentialType())
 	if err != nil {
@@ -68,29 +76,33 @@ func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.Init
 	if err != nil {
 		return nil, err
 	}
+	// The modes and the Freshness Kinds have the same values in both APIs.
+	kind := caapiv1.FreshnessKind(resp.FreshnessKind)
+	if _, defined := caapiv1.FreshnessKind_name[int32(kind)]; !defined || kind == caapiv1.FreshnessKind_FRESHNESS_KIND_UNSPECIFIED {
+		return nil, refused(ctx, "Initiate credential acquisition failed", status.Errorf(codes.Internal, "the Server answered the Freshness Kind %v, which is not defined by TACRA", resp.FreshnessKind))
+	}
 	out := &caapiv1.InitiateCredentialAcquisitionResponse{
-		// The modes and the Freshness Kinds have the same values in both APIs.
 		Mode:          caapiv1.CredentialAcquisitionMode(resp.Mode),
-		FreshnessKind: caapiv1.FreshnessKind(resp.FreshnessKind),
+		FreshnessKind: kind,
 	}
 	if len(resp.FreshnessHandle) > 0 {
 		out.FreshnessHandle = resp.FreshnessHandle
 	}
 	switch resp.Mode {
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL:
-		if slices.Contains(resp.AcceptableCsk, cskECDSAP256) {
-			out.SigningAlgorithm = caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P256.Enum()
+		algorithm, err := c.policy.signingAlgorithm(resp.AcceptableCsk)
+		if err != nil {
+			return nil, refused(ctx, "Initiate credential acquisition failed", err)
 		}
+		out.SigningAlgorithm = algorithm.Enum()
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE:
-		// The hybrid suite of the container first, when the Server accepts it.
-		switch {
-		case slices.Contains(resp.AcceptableCek, container.AcceptableMLKEM768P256):
-			out.EncryptionAlgorithm = caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_MLKEM768_P256.Enum()
-		case slices.Contains(resp.AcceptableCek, container.AcceptableDHKEMP256):
-			out.EncryptionAlgorithm = caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_ECDH_P256.Enum()
+		algorithm, err := c.policy.encryptionAlgorithm(resp.AcceptableCek)
+		if err != nil {
+			return nil, refused(ctx, "Initiate credential acquisition failed", err)
 		}
+		out.EncryptionAlgorithm = algorithm.Enum()
 	default:
-		return nil, status.Errorf(codes.Internal, "the Server answered the mode %v; the allowed modes are enroll and retrieve", resp.Mode)
+		return nil, refused(ctx, "Initiate credential acquisition failed", status.Errorf(codes.Internal, "the Server answered the mode %v; the allowed modes are enroll and retrieve", resp.Mode))
 	}
 	return out, nil
 }
@@ -118,7 +130,7 @@ func (c *CAAPI) EnrollCredential(ctx context.Context, req *caapiv1.EnrollCredent
 	}
 	chain, err := x509.ParseCertificates(resp.X509Svid)
 	if err != nil || len(chain) == 0 {
-		return nil, status.Error(codes.Internal, "the Server returned an X509-SVID that is not a certificate chain")
+		return nil, refused(ctx, "Enroll credential failed", status.Error(codes.Internal, "the Server returned an X509-SVID that is not a certificate chain"))
 	}
 	var bundle []byte
 	for _, certificate := range chain {

@@ -24,10 +24,29 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// The three calls of CAAPI are the calls of the same name of the Workload
-// API with the messages of CAAPI. These tests cover what CAAPI adds: the
-// translation of the messages in both directions. What the Workload API does
-// with a call is covered by the tests of its handler.
+// The three CAAPI calls are the Workload API calls of the same name with the
+// CAAPI messages. These tests cover what CAAPI adds: the translation of the
+// messages in both directions, and the policy for the CSK algorithms and the
+// CEK suites. What the Workload API does with a call is covered by the tests
+// of its handler.
+
+// refusedByCAAPI is the log line of a refusal that CAAPI adds to the refusals
+// of the Workload API: the logger of the call, with the error that the
+// Workload receives.
+func refusedByCAAPI(method, msg string, code codes.Code, desc string) []spiretest.LogEntry {
+	return []spiretest.LogEntry{{
+		Level:   logrus.ErrorLevel,
+		Message: msg,
+		Data: logrus.Fields{
+			"service":       "caapi.v1.CredentialAcquisitionService",
+			"method":        method,
+			logrus.ErrorKey: status.Error(code, desc).Error(),
+		},
+	}}
+}
+
+// The Freshness Kind 99, the CSK algorithm "ecdsa-p384-sha384" and the CEK
+// suite with X25519 are invented for these cases: TACRA does not define them.
 
 func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 	ca := testca.New(t, td)
@@ -52,9 +71,9 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			expectMsg:  "Credential Type 99 is not defined by TACRA",
 		},
 		{
-			name:       "a mode of the Server that is neither enroll nor retrieve",
+			name:       "a mode that is not supported by TACRA",
 			req:        &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
-			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{FreshnessKind: types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE, FreshnessHandle: []byte("0123456789abcdef")},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{FreshnessKind: types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE, FreshnessHandle: testHandle},
 			expectCode: codes.Internal,
 			expectMsg:  "the Server answered the mode CREDENTIAL_ACQUISITION_MODE_UNSPECIFIED; the allowed modes are enroll and retrieve",
 		},
@@ -80,7 +99,21 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			},
 		},
 		{
-			name: "enroll: the CSK algorithm that CAAPI and the Server share",
+			name:       "a Freshness Kind that is not defined by TACRA",
+			req:        &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{Mode: types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL, FreshnessKind: types.FreshnessKind(99), AcceptableCsk: []string{"ecdsa-p256-sha256"}},
+			expectCode: codes.Internal,
+			expectMsg:  "the Server answered the Freshness Kind 99, which is not defined by TACRA",
+		},
+		{
+			name:       "a Freshness Kind that is not specified",
+			req:        &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{Mode: types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL, AcceptableCsk: []string{"ecdsa-p256-sha256"}},
+			expectCode: codes.Internal,
+			expectMsg:  "the Server answered the Freshness Kind FRESHNESS_KIND_UNSPECIFIED, which is not defined by TACRA",
+		},
+		{
+			name: "enroll: the CSK algorithm that the policy allows and the Server accepts",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509, CredentialHint: "external"},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL,
@@ -103,22 +136,26 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			},
 		},
 		{
-			name: "enroll: no CSK algorithm that CAAPI knows",
+			name: "enroll: the Server does not accept any of the allowed CSK algorithms",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:          types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL,
 				FreshnessKind: types.FreshnessKind_FRESHNESS_KIND_ABSENT_EPOCH,
-				AcceptableCsk: []string{"another-algorithm"},
+				AcceptableCsk: []string{"ecdsa-p384-sha384"},
 			},
-			expectResp: &caapiv1.InitiateCredentialAcquisitionResponse{
-				Mode:          caapiv1.CredentialAcquisitionMode_ACQUISITION_ENROLL,
-				FreshnessKind: caapiv1.FreshnessKind_FRESHNESS_KIND_ABSENT_EPOCH,
+			expectCode: codes.FailedPrecondition,
+			expectMsg:  `the Server accepts the CSK algorithms ["ecdsa-p384-sha384"]; the policy of the Agent allows ["ecdsa-p256-sha256"]`,
+		},
+		{
+			name: "enroll: the Server does not name any CSK algorithm",
+			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL,
+				FreshnessKind:   types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle: testHandle,
 			},
-			expectEntryID: "id-internal",
-			expectForwards: &credentialacquisitionv1.InitiateCredentialAcquisitionRequest{
-				Target:         td.IDString(),
-				CredentialType: types.CredentialType_CREDENTIAL_TYPE_X509,
-			},
+			expectCode: codes.FailedPrecondition,
+			expectMsg:  `the Server accepts the CSK algorithms []; the policy of the Agent allows ["ecdsa-p256-sha256"]`,
 		},
 		{
 			name: "retrieve: the hybrid suite of the container first",
@@ -142,7 +179,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			},
 		},
 		{
-			name: "retrieve: the suite of P-256 when the Server accepts no other",
+			name: "retrieve: the P-256 suite when the Server does not accept any other",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_API_KEY},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
@@ -162,8 +199,38 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 				CredentialType: types.CredentialType_CREDENTIAL_TYPE_API_KEY,
 			},
 		},
+		{
+			name: "retrieve: the Server does not accept any of the allowed CEK suites",
+			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_JWT},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
+				FreshnessKind:   types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle: testHandle,
+				AcceptableCek:   []string{"DHKEM(X25519, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"},
+			},
+			expectCode: codes.FailedPrecondition,
+			expectMsg: `the Server accepts the CEK suites ["DHKEM(X25519, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]; ` +
+				`the policy of the Agent allows ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM" "DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]`,
+		},
+		{
+			name: "retrieve: the Server does not name any CEK suite",
+			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: "https://vault.example", CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_JWT},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
+				FreshnessKind:   types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle: testHandle,
+			},
+			expectCode: codes.FailedPrecondition,
+			expectMsg: `the Server accepts the CEK suites []; ` +
+				`the policy of the Agent allows ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM" "DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]`,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			expectLogs := tt.expectLogs
+			if tt.serverResp != nil && tt.expectCode != codes.OK {
+				// The Server answered, and CAAPI refused the answer: the Agent logs the refusal.
+				expectLogs = refusedByCAAPI("InitiateRemoteAttestation", "Initiate credential acquisition failed", tt.expectCode, tt.expectMsg)
+			}
 			calls := &credentialAcquisitionCalls{}
 			params := testParams{
 				CA:                         ca,
@@ -171,7 +238,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 				CredentialAcquisitionErr:   tt.managerErr,
 				InitiateResponse:           tt.serverResp,
 				CredentialAcquisitionCalls: calls,
-				ExpectLogs:                 tt.expectLogs,
+				ExpectLogs:                 expectLogs,
 			}
 			runTestOverConn(t, params, func(ctx context.Context, conn grpc.ClientConnInterface) {
 				resp, err := caapiv1.NewCredentialAcquisitionServiceClient(conn).InitiateRemoteAttestation(ctx, tt.req)
@@ -213,6 +280,26 @@ func TestCAAPIEnrollCredential(t *testing.T) {
 		})
 	})
 
+	t.Run("an X509-SVID of the Server that is not a certificate chain", func(t *testing.T) {
+		const refusal = "the Server returned an X509-SVID that is not a certificate chain"
+		params := testParams{
+			CA:         ca,
+			Identities: identities,
+			EnrollResponse: &credentialacquisitionv1.EnrollCredentialResponse{
+				Svid: &types.X509SVID{
+					Id:        &types.SPIFFEID{TrustDomain: td.Name(), Path: "/internal"},
+					CertChain: [][]byte{[]byte("not a certificate")},
+				},
+			},
+			ExpectLogs: refusedByCAAPI("EnrollCredential", "Enroll credential failed", codes.Internal, refusal),
+		}
+		runTestOverConn(t, params, func(ctx context.Context, conn grpc.ClientConnInterface) {
+			resp, err := caapiv1.NewCredentialAcquisitionServiceClient(conn).EnrollCredential(ctx, req)
+			spiretest.RequireGRPCStatus(t, err, codes.Internal, refusal)
+			assert.Nil(t, resp)
+		})
+	})
+
 	t.Run("the X509-SVID goes to the Workload as a PEM bundle, leaf first", func(t *testing.T) {
 		calls := &credentialAcquisitionCalls{}
 		params := testParams{
@@ -239,7 +326,7 @@ func TestCAAPIEnrollCredential(t *testing.T) {
 			require.NotEmpty(t, expected)
 			assert.Equal(t, string(expected), string(resp.GetPlaintextCredential()))
 
-			// The binding that CAAPI names is the one binding of TACRA.
+			// The binding that CAAPI names is the only TACRA binding.
 			require.Equal(t, []string{"id-internal"}, calls.entryIDs)
 			require.Len(t, calls.requests, 1)
 			spiretest.AssertProtoEqual(t, &credentialacquisitionv1.EnrollCredentialRequest{
@@ -309,8 +396,8 @@ func TestCAAPIRetrieveCredential(t *testing.T) {
 	})
 }
 
-// TestCAAPIEnumsMatch guards the casts between the enums of CAAPI and those
-// of the Workload API: CAAPI converts the Freshness Kinds and the modes by
+// TestCAAPIEnumsMatch guards the casts between the CAAPI enums and the
+// Workload API enums: CAAPI converts the Freshness Kinds and the modes by
 // value, so the two must give the same value the same meaning.
 func TestCAAPIEnumsMatch(t *testing.T) {
 	assert.Equal(t, workloadPB.FreshnessKind_name, caapiv1.FreshnessKind_name)
