@@ -41,7 +41,8 @@ jobs:
           - runs-on: ubuntu-24.04
             packages: ./pkg/server/datastore/...
             full: false
-          - runs-on: macos-latest
+          # Runner image of the macOS unit test job.
+          - runs-on: macos-26-intel
             packages: ./...
             full: false
     steps:

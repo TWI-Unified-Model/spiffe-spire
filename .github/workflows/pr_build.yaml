@@ -40,7 +40,9 @@ jobs:
   unit-test:
     strategy:
       matrix:
-        OS: [ubuntu-22.04, macos-latest]
+        # macOS on an Intel runner: GitHub limits the capacity of its macOS
+        # arm64 runners and cancels a job that none of them acquires.
+        OS: [ubuntu-22.04, macos-26-intel]
     runs-on: ${{ matrix.OS }}
     timeout-minutes: 30
 
