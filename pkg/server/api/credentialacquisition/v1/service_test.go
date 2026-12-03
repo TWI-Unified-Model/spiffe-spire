@@ -7,10 +7,12 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
 
+	acquisition "github.com/TWI-Unified-Model/tacra/casserver"
 	"github.com/TWI-Unified-Model/tacra/constants"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -21,7 +23,6 @@ import (
 	credentialacquisition "github.com/spiffe/spire/pkg/server/api/credentialacquisition/v1"
 	"github.com/spiffe/spire/pkg/server/api/middleware"
 	"github.com/spiffe/spire/pkg/server/api/rpccontext"
-	acquisition "github.com/spiffe/spire/pkg/server/credentialacquisition"
 	"github.com/spiffe/spire/test/fakes/fakeserverca"
 	"github.com/spiffe/spire/test/grpctest"
 	"github.com/spiffe/spire/test/spiretest"
@@ -172,12 +173,12 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 	ctx := context.Background()
 
 	st.acquirer.initiateResult = &acquisition.InitiationResult{
-		Mode:               constants.CredentialAcquisitionModeEnroll,
-		FreshnessKind:      constants.FreshnessKindPresentNonce,
-		Handle:             testHandle,
-		ExpiresInSeconds:   300,
-		AcceptableCSK:      []string{"ecdsa-p256-sha256"},
-		AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
+		Mode:                    constants.CredentialAcquisitionModeEnroll,
+		FreshnessKind:           constants.FreshnessKindPresentNonce,
+		Handle:                  testHandle,
+		ExpiresInSeconds:        300,
+		AcceptableCSKAlgorithms: []string{"ecdsa-p256-sha256"},
+		AcceptableEvidence:      []string{"application/vnd.veraison.tsm-report+cbor"},
 	}
 
 	t.Run("missing entry ID", func(t *testing.T) {
@@ -212,8 +213,32 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 			AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
 		}, resp)
 		require.Equal(t, &acquisition.Initiation{
-			EntryID: "entry-1", AgentID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
+			WorkloadID: "entry-1", ClientID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
 		}, st.acquirer.lastInitiation)
+	})
+	t.Run("success in retrieve mode", func(t *testing.T) {
+		enroll := st.acquirer.initiateResult
+		defer func() { st.acquirer.initiateResult = enroll }()
+		st.acquirer.initiateResult = &acquisition.InitiationResult{
+			Mode:                constants.CredentialAcquisitionModeRetrieve,
+			FreshnessKind:       constants.FreshnessKindPresentNonce,
+			Handle:              testHandle,
+			ExpiresInSeconds:    300,
+			AcceptableCEKSuites: []string{"MLKEM768-P256+HKDF-SHA256+AES-256-GCM"},
+			AcceptableEvidence:  []string{"application/vnd.veraison.tsm-report+cbor"},
+		}
+		resp, err := st.client.InitiateCredentialAcquisition(ctx, &credentialacquisitionv1.InitiateCredentialAcquisitionRequest{
+			EntryId: "entry-1", Target: td.IDString(), CredentialType: types.CredentialType_CREDENTIAL_TYPE_JWT,
+		})
+		require.NoError(t, err)
+		spiretest.AssertProtoEqual(t, &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+			Mode:               types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE,
+			FreshnessKind:      types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+			FreshnessHandle:    testHandle,
+			ExpiresIn:          300,
+			AcceptableCek:      []string{"MLKEM768-P256+HKDF-SHA256+AES-256-GCM"},
+			AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
+		}, resp)
 	})
 }
 
@@ -224,6 +249,9 @@ func TestEnrollCredential(t *testing.T) {
 	csrDER, key := testCSR(t)
 	csr, err := x509.ParseCertificateRequest(csrDER)
 	require.NoError(t, err)
+	// measurement stands for the launch measurement that the Attestation
+	// Results report: three octets, which this test only finds again in the
+	// audit record.
 	measurement := []byte{0xa0, 0xa1, 0xa2}
 
 	req := &credentialacquisitionv1.EnrollCredentialRequest{
@@ -263,7 +291,7 @@ func TestEnrollCredential(t *testing.T) {
 		resp, err := st.client.EnrollCredential(ctx, req)
 		require.NoError(t, err)
 		require.Equal(t, &acquisition.Enrollment{
-			EntryID: "entry-1", AgentID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
+			WorkloadID: "entry-1", ClientID: agentID.String(), Target: td.IDString(), CredentialType: "x509", CredentialHint: "internal",
 			FreshnessKind: constants.FreshnessKindPresentNonce, FreshnessElement: testHandle, CSR: csrDER, Evidence: []byte("evidence"),
 			EvidenceProfile: "application/vnd.veraison.tsm-report+cbor", BindingMethod: "binding-input", BindingHash: "sha512",
 		}, st.acquirer.lastEnrollment)
@@ -287,7 +315,7 @@ func TestEnrollCredential(t *testing.T) {
 				require.Equal(t, "success", e.Data[telemetry.Status])
 				require.Equal(t, "entry-1", e.Data[telemetry.RegistrationID])
 				require.Equal(t, "veraison", e.Data["verifier"])
-				require.Equal(t, "a0a1a2", e.Data["measurement"])
+				require.Equal(t, hex.EncodeToString(measurement), e.Data["measurement"])
 				require.Equal(t, workloadID.String(), e.Data[telemetry.SPIFFEID])
 			}
 		}
@@ -332,7 +360,7 @@ func TestRetrieveCredential(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, container, resp.EncryptedCredentialBundle)
 		require.Equal(t, &acquisition.Retrieval{
-			EntryID: "entry-1", AgentID: agentID.String(), Target: "https://api.example", CredentialType: "jwt",
+			WorkloadID: "entry-1", ClientID: agentID.String(), Target: "https://api.example", CredentialType: "jwt",
 			FreshnessKind: constants.FreshnessKindPresentNonce, FreshnessElement: testHandle, CEKPub: []byte("cek"), Evidence: []byte("evidence"),
 			BindingMethod: "binding-input", BindingHash: "sha512",
 		}, st.acquirer.lastRetrieval)

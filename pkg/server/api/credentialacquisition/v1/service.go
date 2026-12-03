@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	credentialacquisition "github.com/TWI-Unified-Model/tacra/casserver"
 	"github.com/TWI-Unified-Model/tacra/constants"
 	"github.com/sirupsen/logrus"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -18,7 +19,6 @@ import (
 	"github.com/spiffe/spire/pkg/server/api"
 	"github.com/spiffe/spire/pkg/server/api/rpccontext"
 	"github.com/spiffe/spire/pkg/server/ca"
-	"github.com/spiffe/spire/pkg/server/credentialacquisition"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -91,8 +91,8 @@ func (s *Service) InitiateCredentialAcquisition(ctx context.Context, req *creden
 	log = log.WithField(telemetry.SPIFFEID, spiffeID.String())
 
 	result, err := s.acquirer.Initiate(ctx, credentialacquisition.Initiation{
-		EntryID:        req.EntryId,
-		AgentID:        agentID.String(),
+		WorkloadID:     req.EntryId,
+		ClientID:       agentID.String(),
 		Target:         req.Target,
 		CredentialType: credentialTypeName(req.CredentialType),
 		CredentialHint: req.CredentialHint,
@@ -116,9 +116,8 @@ func (s *Service) InitiateCredentialAcquisition(ctx context.Context, req *creden
 		FreshnessKind:      freshnessKindFromName(result.FreshnessKind),
 		FreshnessHandle:    result.Handle,
 		ExpiresIn:          result.ExpiresInSeconds,
-		MaxAge:             result.MaxAgeSeconds,
-		AcceptableCsk:      result.AcceptableCSK,
-		AcceptableCek:      result.AcceptableCEK,
+		AcceptableCsk:      result.AcceptableCSKAlgorithms,
+		AcceptableCek:      result.AcceptableCEKSuites,
 		AcceptableEvidence: result.AcceptableEvidence,
 	}, nil
 }
@@ -161,8 +160,8 @@ func (s *Service) EnrollCredential(ctx context.Context, req *credentialacquisiti
 	log = log.WithField(telemetry.SPIFFEID, spiffeID.String())
 
 	result, err := s.acquirer.Enroll(ctx, credentialacquisition.Enrollment{
-		EntryID:          req.EntryId,
-		AgentID:          agentID.String(),
+		WorkloadID:       req.EntryId,
+		ClientID:         agentID.String(),
 		Target:           req.Target,
 		CredentialType:   credentialTypeName(req.CredentialType),
 		CredentialHint:   req.CredentialHint,
@@ -246,8 +245,8 @@ func (s *Service) RetrieveCredential(ctx context.Context, req *credentialacquisi
 	log = log.WithField(telemetry.SPIFFEID, spiffeID.String())
 
 	container, err := s.acquirer.Retrieve(ctx, credentialacquisition.Retrieval{
-		EntryID:          req.EntryId,
-		AgentID:          agentID.String(),
+		WorkloadID:       req.EntryId,
+		ClientID:         agentID.String(),
 		Target:           req.Target,
 		CredentialType:   credentialTypeName(req.CredentialType),
 		CredentialHint:   req.CredentialHint,
