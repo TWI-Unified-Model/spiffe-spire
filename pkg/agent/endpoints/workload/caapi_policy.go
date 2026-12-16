@@ -31,17 +31,22 @@ type caapiCEKAlgorithm struct {
 	caapi caapiv1.EncryptionAlgorithm
 }
 
-// cskECDSAP256 is the name of ECDSA P-256 among the acceptable CSK algorithms
-// of the Server.
-const cskECDSAP256 = "ecdsa-p256-sha256"
+// The names of ECDSA P-256 and ECDSA P-384 among the acceptable CSK
+// algorithms of the Server.
+const (
+	cskECDSAP256 = "ecdsa-p256-sha256"
+	cskECDSAP384 = "ecdsa-p384-sha384"
+)
 
 // defaultCAAPIPolicy allows every algorithm that both the Server and CAAPI
-// define: ECDSA P-256 for the CSK and, for the CEK, MLKEM768-P256, the hybrid
-// KEM of the hpke-base container, first and ECDH P-256 second.
+// define: for the CSK, ECDSA P-256 first and ECDSA P-384 second, and for the
+// CEK, MLKEM768-P256, the hybrid KEM of the hpke-base container, first and
+// ECDH P-256 second.
 func defaultCAAPIPolicy() caapiPolicy {
 	return caapiPolicy{
 		cskAlgorithms: []caapiCSKAlgorithm{
 			{name: cskECDSAP256, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P256},
+			{name: cskECDSAP384, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P384},
 		},
 		cekAlgorithms: []caapiCEKAlgorithm{
 			{name: container.AcceptableMLKEM768P256, caapi: caapiv1.EncryptionAlgorithm_ENCRYPTION_ALGORITHM_MLKEM768_P256},

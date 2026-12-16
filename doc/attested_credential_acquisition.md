@@ -94,8 +94,9 @@ the same. Three things differ, because the CAAPI messages differ:
 
 - An initiation answers with one CSK algorithm or with one CEK algorithm: the
   first entry of the policy of the Agent that the Server accepts. The policy
-  allows ECDSA P-256 for the CSK and, for the CEK, MLKEM768-P256, the hybrid
-  KEM of the container, first and ECDH P-256 second.
+  allows, for the CSK, ECDSA P-256 first and ECDSA P-384 second and, for the
+  CEK, MLKEM768-P256, the hybrid KEM of the container, first and ECDH P-256
+  second.
 - An enrollment answers with the X509-SVID and its chain as a PEM certificate
   bundle, leaf first, without the bundle of the trust domain.
 - A request names no binding: the Agent declares `binding-input` and `sha512`.
@@ -226,6 +227,15 @@ Enrollment it writes the X509-SVID, its key and the bundle; in Retrieval it
 opens the container with its CEK, checks the associated data and, when a key is
 given with `-vaultOriginKey`, the origin signature of the Secret Vault, and
 writes the credential it received. `result.json` records the exchange.
+Enrollment uses the first of ECDSA P-256 and ECDSA P-384 that the Credential
+Authority accepts, and the CSR carries an empty subject: the binding value
+names the Target, and the Server sets the subject of the X509-SVID.
+
+On an Azure confidential VM the TD is reached through the Hyper-V HCL and a
+vTPM, not configfs-tsm, so `-tee azure-tdx` takes the `platform/azuretdx`
+back-end of the same repository: a TDX quote over the TD report that the HCL
+nests in its report, with the binding value as the HCL user data, and a vTPM
+quote of PCRs 11 and 15, or of those that `-azurePCRs` names.
 
 For SEV-SNP the plug-in completes the certificate table of a host that leaves
 out the ASK or ASVK and the ARK of AMD, as AWS does. Those chains grow with

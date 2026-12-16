@@ -45,7 +45,7 @@ func refusedByCAAPI(method, msg string, code codes.Code, desc string) []spiretes
 	}}
 }
 
-// The Freshness Kind 99, the CSK algorithm "ecdsa-p384-sha384" and the CEK
+// The Freshness Kind 99, the CSK algorithm "ecdsa-p521-sha512" and the CEK
 // algorithm with X25519 are invented for these cases: TACRA does not define
 // them.
 
@@ -137,15 +137,61 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 			},
 		},
 		{
+			name: "enroll: ECDSA P-384, when the Server accepts it alone",
+			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509, CredentialHint: "external"},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL,
+				FreshnessKind:   types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle: testHandle,
+				ExpiresIn:       300,
+				AcceptableCsk:   []string{"ecdsa-p384-sha384"},
+			},
+			expectResp: &caapiv1.InitiateCredentialAcquisitionResponse{
+				Mode:             caapiv1.CredentialAcquisitionMode_ACQUISITION_ENROLL,
+				FreshnessKind:    caapiv1.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle:  testHandle,
+				SigningAlgorithm: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P384.Enum(),
+			},
+			expectEntryID: "id-external",
+			expectForwards: &credentialacquisitionv1.InitiateCredentialAcquisitionRequest{
+				Target:         td.IDString(),
+				CredentialType: types.CredentialType_CREDENTIAL_TYPE_X509,
+				CredentialHint: "external",
+			},
+		},
+		{
+			name: "enroll: the policy decides when the Server accepts both CSK algorithms",
+			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509, CredentialHint: "external"},
+			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
+				Mode:            types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL,
+				FreshnessKind:   types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle: testHandle,
+				ExpiresIn:       300,
+				AcceptableCsk:   []string{"ecdsa-p384-sha384", "ecdsa-p256-sha256"},
+			},
+			expectResp: &caapiv1.InitiateCredentialAcquisitionResponse{
+				Mode:             caapiv1.CredentialAcquisitionMode_ACQUISITION_ENROLL,
+				FreshnessKind:    caapiv1.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
+				FreshnessHandle:  testHandle,
+				SigningAlgorithm: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P256.Enum(),
+			},
+			expectEntryID: "id-external",
+			expectForwards: &credentialacquisitionv1.InitiateCredentialAcquisitionRequest{
+				Target:         td.IDString(),
+				CredentialType: types.CredentialType_CREDENTIAL_TYPE_X509,
+				CredentialHint: "external",
+			},
+		},
+		{
 			name: "enroll: the Server does not accept any of the allowed CSK algorithms",
 			req:  &caapiv1.InitiateCredentialAcquistionRequest{Target: td.IDString(), CredentialType: caapiv1.CredentialType_CREDENTIAL_TYPE_X509},
 			serverResp: &credentialacquisitionv1.InitiateCredentialAcquisitionResponse{
 				Mode:          types.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL,
 				FreshnessKind: types.FreshnessKind_FRESHNESS_KIND_ABSENT_EPOCH,
-				AcceptableCsk: []string{"ecdsa-p384-sha384"},
+				AcceptableCsk: []string{"ecdsa-p521-sha512"},
 			},
 			expectCode: codes.FailedPrecondition,
-			expectMsg:  `the Server accepts the CSK algorithms ["ecdsa-p384-sha384"]; the policy of the Agent allows ["ecdsa-p256-sha256"]`,
+			expectMsg:  `the Server accepts the CSK algorithms ["ecdsa-p521-sha512"]; the policy of the Agent allows ["ecdsa-p256-sha256" "ecdsa-p384-sha384"]`,
 		},
 		{
 			name: "enroll: the Server does not name any CSK algorithm",
@@ -156,7 +202,7 @@ func TestCAAPIInitiateRemoteAttestation(t *testing.T) {
 				FreshnessHandle: testHandle,
 			},
 			expectCode: codes.FailedPrecondition,
-			expectMsg:  `the Server accepts the CSK algorithms []; the policy of the Agent allows ["ecdsa-p256-sha256"]`,
+			expectMsg:  `the Server accepts the CSK algorithms []; the policy of the Agent allows ["ecdsa-p256-sha256" "ecdsa-p384-sha384"]`,
 		},
 		{
 			name: "retrieve: MLKEM768-P256 first, when the Server accepts both CEK algorithms",
