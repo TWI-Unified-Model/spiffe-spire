@@ -67,6 +67,10 @@ type Config struct {
 	// WorkloadAPIRateLimit configures per-selector-set rate limiting for Workload API and SDS methods.
 	WorkloadAPIRateLimit WorkloadAPIRateLimitConfig
 
+	// CAAPIPolicy is the policy for the CSK algorithms and the CEK algorithms
+	// of a CAAPI initiation. When it is nil, the default policy applies.
+	CAAPIPolicy *workload.CAAPIPolicy
+
 	// Hooks used by the unit tests to assert that the configuration provided
 	// to each handler is correct and return fake handlers.
 	newWorkloadAPIServer func(workload.Config) workload_pb.SpiffeWorkloadAPIServer

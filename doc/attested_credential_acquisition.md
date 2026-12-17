@@ -93,10 +93,11 @@ to the Server in the same way, and the refusals of the Workload API call are
 the same. Three things differ, because the CAAPI messages differ:
 
 - An initiation answers with one CSK algorithm or with one CEK algorithm: the
-  first entry of the policy of the Agent that the Server accepts. The policy
-  allows, for the CSK, ECDSA P-256 first and ECDSA P-384 second and, for the
-  CEK, MLKEM768-P256, the hybrid KEM of the container, first and ECDH P-256
-  second.
+  first entry of the policy of the Agent that the Server accepts. By default
+  the policy allows, for the CSK, ECDSA P-256 first and ECDSA P-384 second and,
+  for the CEK, MLKEM768-P256, the hybrid KEM of the container, first and ECDH
+  P-256 second. The configuration of the Agent sets the policy, as
+  [Configuration](#configuration) describes.
 - An enrollment answers with the X509-SVID and its chain as a PEM certificate
   bundle, leaf first, without the bundle of the trust domain.
 - A request names no binding: the Agent declares `binding-input` and `sha512`.
@@ -180,6 +181,27 @@ SPIRE Server mints the X509-SVID with its own CA. It refuses a configuration
 with a `credential_authority`, or with a `certificate_name` or a
 `certificate_validity` for a Target: those settings are for a host of the
 plug-in that has no CA of its own.
+
+The Agent has one block, for the policy of CAAPI:
+
+```hcl
+agent {
+    experimental {
+        credential_acquisition {
+            allowed_csk = ["ecdsa-p384-sha384", "ecdsa-p256-sha256"]
+            allowed_cek = ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM"]
+        }
+    }
+}
+```
+
+| Setting | Description | Default |
+| --- | --- | --- |
+| `allowed_csk` | A list: the CSK algorithms that the Agent allows in a CAAPI initiation, in the order of preference. Allowed values are `ecdsa-p256-sha256` and `ecdsa-p384-sha384` | `ecdsa-p256-sha256` first and `ecdsa-p384-sha384` second |
+| `allowed_cek` | A list: the CEK algorithms that the Agent allows in a CAAPI initiation, in the order of preference. Allowed values are `MLKEM768-P256+HKDF-SHA256+AES-256-GCM` and `DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM` | `MLKEM768-P256+HKDF-SHA256+AES-256-GCM` first and `DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM` second |
+
+The Agent does not start with a list that is empty, with a list that names an
+algorithm twice, or with an algorithm that is not among the allowed values.
 
 ## Logging
 

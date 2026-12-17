@@ -29,6 +29,7 @@ import (
 	"github.com/spiffe/spire/pkg/agent"
 	"github.com/spiffe/spire/pkg/agent/broker"
 	"github.com/spiffe/spire/pkg/agent/client"
+	"github.com/spiffe/spire/pkg/agent/endpoints/workload"
 	"github.com/spiffe/spire/pkg/agent/manager"
 	"github.com/spiffe/spire/pkg/agent/trustbundlesources"
 	"github.com/spiffe/spire/pkg/agent/workloadkey"
@@ -239,6 +240,16 @@ type sdsConfig struct {
 	DisableSPIFFECertValidation bool   `hcl:"disable_spiffe_cert_validation"`
 }
 
+// credentialAcquisitionConfig is the experimental credential_acquisition
+// block: the policy of the Agent for the CSK algorithms and the CEK algorithms
+// of a CAAPI initiation, each list in the order of preference.
+type credentialAcquisitionConfig struct {
+	AllowedCSKAlgorithms []string `hcl:"allowed_csk"`
+	AllowedCEKAlgorithms []string `hcl:"allowed_cek"`
+
+	UnusedKeyPositions map[string][]token.Pos `hcl:",unusedKeyPositions"`
+}
+
 type workloadAPIRateLimitConfig struct {
 	FetchX509SVID    *int `hcl:"fetch_x509_svid"`
 	FetchJWTSVID     *int `hcl:"fetch_jwt_svid"`
@@ -300,6 +311,10 @@ type experimentalConfig struct {
 	// Kept under `experimental` while the spec stabilizes — breaking
 	// changes may land before this moves to the top-level config.
 	Broker *brokerHCLConfig `hcl:"broker"`
+
+	// CredentialAcquisition holds the policy of the Agent for the CSK
+	// algorithms and the CEK algorithms of a CAAPI initiation.
+	CredentialAcquisition *credentialAcquisitionConfig `hcl:"credential_acquisition"`
 
 	Flags fflag.RawConfig `hcl:"feature_flags"`
 }
@@ -889,6 +904,14 @@ func newAgentConfig(c *Config, logOptions []log.Option, allowUnknownConfig, skip
 	ac.LogSelectors = c.Agent.LogSelectors
 	ac.AllowedForeignJWTClaims = c.Agent.AllowedForeignJWTClaims
 
+	if ca := c.Agent.Experimental.CredentialAcquisition; ca != nil {
+		policy, err := workload.NewCAAPIPolicy(ca.AllowedCSKAlgorithms, ca.AllowedCEKAlgorithms)
+		if err != nil {
+			return nil, fmt.Errorf("credential_acquisition: %w", err)
+		}
+		ac.CAAPIPolicy = &policy
+	}
+
 	ac.PluginConfigs, err = catalog.PluginConfigsFromHCLNode(c.Plugins)
 	if err != nil {
 		return nil, err
@@ -1067,6 +1090,10 @@ func checkForUnknownConfig(c *Config, l logrus.FieldLogger) (err error) {
 
 	if a := c.Agent; a != nil && a.Experimental.SyncRetryBackoff != nil && len(a.Experimental.SyncRetryBackoff.UnusedKeyPositions) != 0 {
 		detectedUnknown("experimental.sync_retry_backoff", a.Experimental.SyncRetryBackoff.UnusedKeyPositions)
+	}
+
+	if a := c.Agent; a != nil && a.Experimental.CredentialAcquisition != nil && len(a.Experimental.CredentialAcquisition.UnusedKeyPositions) != 0 {
+		detectedUnknown("experimental.credential_acquisition", a.Experimental.CredentialAcquisition.UnusedKeyPositions)
 	}
 
 	if a := c.Agent; a != nil && a.Experimental.Broker != nil {
