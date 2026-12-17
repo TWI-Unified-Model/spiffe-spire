@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/TWI-Unified-Model/tacra/constants"
+	"github.com/TWI-Unified-Model/tacra/container"
 	"github.com/TWI-Unified-Model/tacra/platform"
 	"github.com/TWI-Unified-Model/tacra/platform/azuretdx"
 	"github.com/fxamacker/cbor/v2"
@@ -49,7 +50,6 @@ import (
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
-	"github.com/spiffe/spire/support/attested-workload/container"
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
