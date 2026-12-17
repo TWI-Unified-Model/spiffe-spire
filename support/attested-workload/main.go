@@ -15,6 +15,7 @@
 // crossed the Agent or the Server in the clear. It records the exchange.
 //
 //	attested-workload -target spiffe://example.org [-tee sev-snp|tdx] [-out DIR]
+//	attested-workload -target spiffe://example.org -tee azure-tdx [-azurePCRs LIST]
 //	attested-workload -target https://ledger.example -credentialType api-key -hint payments [-vaultOriginKey FILE]
 package main
 
@@ -24,7 +25,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -35,10 +35,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/TWI-Unified-Model/tacra/constants"
 	"github.com/TWI-Unified-Model/tacra/platform"
+	"github.com/TWI-Unified-Model/tacra/platform/azuretdx"
 	"github.com/fxamacker/cbor/v2"
 	"github.com/google/go-sev-guest/abi"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
@@ -47,10 +50,47 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	"github.com/spiffe/spire/support/attested-workload/container"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// The CSK algorithm of this Workload.
-const cskAlgorithm = "ecdsa-p256-sha256"
+// The names of ECDSA P-256 and ECDSA P-384 among the acceptable CSK
+// algorithms of the Credential Authority.
+const (
+	cskECDSAP256 = "ecdsa-p256-sha256"
+	cskECDSAP384 = "ecdsa-p384-sha384"
+)
+
+// teeAzureTDX is the -tee value of an Azure confidential VM with Intel TDX,
+// and the report provider this Workload records for it.
+const teeAzureTDX = "azure-tdx"
+
+// azureTDXQuoteField is the field of the Evidence of platform/azuretdx that
+// holds the TDX quote.
+const azureTDXQuoteField = 1
+
+// cskAlgorithm is a CSK algorithm of this Workload: its name among the
+// acceptable CSK algorithms, the key that the Platform Plug-In generates, and
+// the signature of the CSR.
+type cskAlgorithm struct {
+	name      string
+	signing   platform.SigningAlgorithm
+	signature x509.SignatureAlgorithm
+}
+
+// cskAlgorithms are the CSK algorithms of this Workload in its order of
+// preference: an Enrollment uses the first that the Credential Authority
+// accepts.
+var cskAlgorithms = []cskAlgorithm{
+	{name: cskECDSAP256, signing: platform.SigningAlgorithmECDSAP256, signature: x509.ECDSAWithSHA256},
+	{name: cskECDSAP384, signing: platform.SigningAlgorithmECDSAP384, signature: x509.ECDSAWithSHA384},
+}
+
+// evidenceFormat is the Evidence of a back-end: its media type, and the file
+// that records it.
+type evidenceFormat struct {
+	mediaType string
+	file      string
+}
 
 // result is the record of one exchange, written as result.json.
 type result struct {
@@ -112,7 +152,8 @@ func mainWithCode() int {
 	hint := flag.String("hint", "", "the Credential Hint: the hint of the registration entry whose identity to acquire, or what the Secret Vault selects by")
 	vaultOriginKey := flag.String("vaultOriginKey", "", "a file holding the signature key of the Secret Vault (PEM or DER SubjectPublicKeyInfo); given, the container must be signed under it")
 	maxValidity := flag.Duration("maxValidity", time.Hour, "the longest validity of a retrieved credential this Workload accepts: a duration with its unit, for example 1h")
-	tee := flag.String("tee", "sev-snp", "the trusted execution environment: sev-snp or tdx")
+	tee := flag.String("tee", "sev-snp", "the trusted execution environment: sev-snp, tdx, or azure-tdx for TDX on Azure through its vTPM")
+	azurePCRList := flag.String("azurePCRs", "", "with -tee azure-tdx, the SHA-256 PCRs that the vTPM quotes, ascending and separated by commas, in place of 11 and 15")
 	amdChains := flag.String("amdChains", "", "a directory of PEM files, the ASK or ASVK and ARK of AMD per product line, in place of the copies this Workload ships (platform/amdchains)")
 	out := flag.String("out", ".", "the directory the SVID, its key, the bundle and result.json are written to")
 	timeout := flag.Duration("timeout", 2*time.Minute, "how long the exchange may take")
@@ -122,11 +163,20 @@ func mainWithCode() int {
 		fmt.Fprintln(os.Stderr, "attested-workload: -target is required")
 		return 2
 	}
+	if *azurePCRList != "" && *tee != teeAzureTDX {
+		fmt.Fprintln(os.Stderr, "attested-workload: -azurePCRs is for -tee azure-tdx")
+		return 2
+	}
+	azurePCRs, err := parsePCRs(*azurePCRList)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "attested-workload: -azurePCRs:", err)
+		return 2
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
 	r := &result{Target: *target, CredentialType: *credentialType, CredentialHint: *hint, TEE: *tee, StartedAt: time.Now().UTC()}
-	err := run(ctx, r, *socketPath, *out, *vaultOriginKey, *amdChains, *maxValidity)
+	err = run(ctx, r, *socketPath, *out, *vaultOriginKey, *amdChains, *maxValidity, azurePCRs)
 	r.FinishedAt = time.Now().UTC()
 	r.OK = err == nil
 	if err != nil {
@@ -147,7 +197,7 @@ func mainWithCode() int {
 	return 0
 }
 
-func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdChains string, maxValidity time.Duration) error {
+func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdChains string, maxValidity time.Duration, azurePCRs []int) error {
 	if err := os.MkdirAll(out, 0o750); err != nil {
 		return err
 	}
@@ -171,13 +221,21 @@ func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdCha
 	}
 	var plugin platform.Plugin
 	var err error
+	format := evidenceFormat{mediaType: platform.TSMReportMediaTypeCBOR, file: "evidence.tsm.cbor"}
 	switch r.TEE {
 	case "sev-snp":
 		plugin, err = platform.NewSEVSNP(platform.WithAMDChains(amdChains))
 	case "tdx":
 		plugin, err = platform.NewTDX()
+	case teeAzureTDX:
+		var options []azuretdx.Option
+		if len(azurePCRs) > 0 {
+			options = append(options, azuretdx.WithPCRs(azurePCRs))
+		}
+		plugin, err = azuretdx.NewAzureTDX(options...)
+		format = evidenceFormat{mediaType: azuretdx.MediaType, file: "evidence.azure-tdx-vtpm.pb"}
 	default:
-		err = fmt.Errorf("tee %q: sev-snp or tdx", r.TEE)
+		err = fmt.Errorf("tee %q: sev-snp, tdx or azure-tdx", r.TEE)
 	}
 	if err != nil {
 		return err
@@ -213,17 +271,18 @@ func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdCha
 		return fmt.Errorf("initiate: Freshness Kind %s, this Workload embeds a present-nonce Handle", initiation.FreshnessKind)
 	case len(initiation.FreshnessHandle) < constants.PresentNonceHandleMinimumOctets || len(initiation.FreshnessHandle) > constants.PresentNonceHandleMaximumOctets:
 		return fmt.Errorf("initiate: a present-nonce Handle of %d octets", len(initiation.FreshnessHandle))
-	case len(initiation.AcceptableEvidence) > 0 && !slices.Contains(initiation.AcceptableEvidence, platform.TSMReportMediaTypeCBOR):
-		return fmt.Errorf("initiate: the Evidence formats accepted are %v, this Workload produces %s", initiation.AcceptableEvidence, platform.TSMReportMediaTypeCBOR)
+	case len(initiation.AcceptableEvidence) > 0 && !slices.Contains(initiation.AcceptableEvidence, format.mediaType):
+		return fmt.Errorf("initiate: the Evidence formats accepted are %v, this Workload produces %s", initiation.AcceptableEvidence, format.mediaType)
 	}
 	switch initiation.Mode {
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL:
-		if !slices.Contains(initiation.AcceptableCsk, cskAlgorithm) {
-			return fmt.Errorf("initiate: the Credential Authority accepts %v, this Workload signs with %s", initiation.AcceptableCsk, cskAlgorithm)
+		algorithm, err := chooseCSKAlgorithm(initiation.AcceptableCsk)
+		if err != nil {
+			return fmt.Errorf("initiate: %w", err)
 		}
-		return enroll(ctx, r, client, plugin, initiation, credentialType, out)
+		return enroll(ctx, r, client, plugin, algorithm, format, initiation, credentialType, out)
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE:
-		return retrieve(ctx, r, client, plugin, initiation, credentialType, out, vaultKey, maxValidity)
+		return retrieve(ctx, r, client, plugin, format, initiation, credentialType, out, vaultKey, maxValidity)
 	default:
 		return fmt.Errorf("initiate: the Target is served in mode %s", initiation.Mode)
 	}
@@ -231,9 +290,9 @@ func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdCha
 
 // enroll is Enroll-Credential: a Credential Signing Key, a CSR, Evidence bound
 // to the CSR, and an X509-SVID for the key.
-func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string) error {
+func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, algorithm cskAlgorithm, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string) error {
 	// 2. The Credential Signing Key and the CSR that proves possession of it.
-	csk, err := plugin.GenerateCSK(platform.SigningAlgorithmECDSAP256)
+	csk, err := plugin.GenerateCSK(algorithm.signing)
 	if err != nil {
 		return fmt.Errorf("csk: %w", err)
 	}
@@ -241,9 +300,10 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 	if err != nil {
 		return fmt.Errorf("csk: %w", err)
 	}
+	// The CSR carries an empty subject: the binding value names the Target,
+	// and the Server sets the subject of the X509-SVID.
 	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		Subject:            pkix.Name{CommonName: truncate(r.Target, 64)},
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		SignatureAlgorithm: algorithm.signature,
 	}, signer)
 	if err != nil {
 		return fmt.Errorf("csr: %w", err)
@@ -267,7 +327,7 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 	r.BindingValueHex = hex.EncodeToString(bv[:])
 	r.EvidenceBytes = len(evidence.Token)
 	r.EvidenceMediaType = evidence.MediaType
-	describeReport(r, evidence.Token)
+	describeReport(r, evidence.MediaType, evidence.Token)
 
 	// 4. Enroll-Credential: the CSR and the Evidence; an X509-SVID back.
 	start := time.Now()
@@ -338,13 +398,13 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 	if err := writePEM(filepath.Join(out, "svid.key"), "PRIVATE KEY", [][]byte{keyDER}, 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "evidence.tsm.cbor"), evidence.Token, 0o644) //nolint:gosec // the Evidence is public material
+	return os.WriteFile(filepath.Join(out, format.file), evidence.Token, 0o644) //nolint:gosec // the Evidence is public material
 }
 
 // retrieve is Retrieve-Credential: a Credential Encryption Key for a suite
 // the Secret Vault accepts, Evidence bound to its public half, and the
 // container the Secret Vault sealed to it, opened here and nowhere else.
-func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string, vaultKey *ecdsa.PublicKey, maxValidity time.Duration) error {
+func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string, vaultKey *ecdsa.PublicKey, maxValidity time.Duration) error {
 	// 2. The Credential Encryption Key, for the first suite of the Secret Vault
 	// that this Workload supports: the hybrid MLKEM768-P256 first, then P-256.
 	var alg platform.EncryptionAlgorithm
@@ -392,7 +452,7 @@ func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin
 	r.BindingValueHex = hex.EncodeToString(bv[:])
 	r.EvidenceBytes = len(evidence.Token)
 	r.EvidenceMediaType = evidence.MediaType
-	describeReport(r, evidence.Token)
+	describeReport(r, evidence.MediaType, evidence.Token)
 
 	// 4. Retrieve-Credential: CEKpub and the Evidence; the sealed container back.
 	start := time.Now()
@@ -463,7 +523,37 @@ func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin
 	if err := os.WriteFile(filepath.Join(out, "credential.secret"), secret, 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "evidence.tsm.cbor"), evidence.Token, 0o644) //nolint:gosec // the Evidence is public material
+	return os.WriteFile(filepath.Join(out, format.file), evidence.Token, 0o644) //nolint:gosec // the Evidence is public material
+}
+
+// chooseCSKAlgorithm returns the first CSK algorithm of this Workload that the
+// Credential Authority accepts.
+func chooseCSKAlgorithm(acceptable []string) (cskAlgorithm, error) {
+	names := make([]string, 0, len(cskAlgorithms))
+	for _, algorithm := range cskAlgorithms {
+		if slices.Contains(acceptable, algorithm.name) {
+			return algorithm, nil
+		}
+		names = append(names, algorithm.name)
+	}
+	return cskAlgorithm{}, fmt.Errorf("the Credential Authority accepts %v, this Workload signs with %v", acceptable, names)
+}
+
+// parsePCRs reads the PCR indexes of -azurePCRs, separated by commas; an
+// empty list leaves the selection of the back-end.
+func parsePCRs(list string) ([]int, error) {
+	if list == "" {
+		return nil, nil
+	}
+	var pcrs []int
+	for field := range strings.SplitSeq(list, ",") {
+		pcr, err := strconv.Atoi(strings.TrimSpace(field))
+		if err != nil {
+			return nil, err
+		}
+		pcrs = append(pcrs, pcr)
+	}
+	return pcrs, nil
 }
 
 // loadVaultKey reads the signature key of the Secret Vault: a PEM or DER
@@ -489,9 +579,15 @@ func loadVaultKey(path string) (*ecdsa.PublicKey, error) {
 }
 
 // describeReport records what the Evidence says of the launch: the TSM
-// report provider; for SEV-SNP the report version, its launch measurement
-// and the key that signed it; for TDX the MRTD and TD attributes of the quote.
-func describeReport(r *result, token []byte) {
+// report provider, or azure-tdx; for SEV-SNP the report version, its launch
+// measurement and the key that signed it; for TDX the MRTD and TD attributes
+// of the quote.
+func describeReport(r *result, mediaType string, token []byte) {
+	if mediaType == azuretdx.MediaType {
+		r.ReportProvider = teeAzureTDX
+		describeTDXQuote(r, azureTDXQuote(token))
+		return
+	}
 	var report struct {
 		OutBlob  []byte `json:"outblob"`
 		Provider string `json:"provider"`
@@ -512,17 +608,47 @@ func describeReport(r *result, token []byte) {
 			r.ReportSigner = info.SigningKey.String()
 		}
 	case "tdx_guest":
-		// A TDX quote: the 48-octet header, then the 584-octet TD report
-		// body, whose MRTD is at 136 and TD attributes at 120.
-		const header, body = 48, 584
-		if len(report.OutBlob) < header+body {
-			return
-		}
-		td := report.OutBlob[header : header+body]
-		r.ReportVersion = uint32(binary.LittleEndian.Uint16(report.OutBlob[0:2]))
-		r.ReportMeasurement = hex.EncodeToString(td[136:184])
-		r.ReportTDAttributes = hex.EncodeToString(td[120:128])
+		describeTDXQuote(r, report.OutBlob)
 	}
+}
+
+// describeTDXQuote records the version of a TDX quote and the MRTD and TD
+// attributes of its TD report body: the 48-octet header, then the 584-octet
+// body, whose MRTD is at 136 and TD attributes at 120.
+func describeTDXQuote(r *result, quote []byte) {
+	const header, body = 48, 584
+	if len(quote) < header+body {
+		return
+	}
+	td := quote[header : header+body]
+	r.ReportVersion = uint32(binary.LittleEndian.Uint16(quote[0:2]))
+	r.ReportMeasurement = hex.EncodeToString(td[136:184])
+	r.ReportTDAttributes = hex.EncodeToString(td[120:128])
+}
+
+// azureTDXQuote returns the TDX quote that the Evidence of platform/azuretdx
+// carries, or nil when the Evidence does not parse.
+func azureTDXQuote(token []byte) []byte {
+	for len(token) > 0 {
+		number, typ, n := protowire.ConsumeTag(token)
+		if n < 0 {
+			return nil
+		}
+		token = token[n:]
+		if number == azureTDXQuoteField && typ == protowire.BytesType {
+			quote, m := protowire.ConsumeBytes(token)
+			if m < 0 {
+				return nil
+			}
+			return quote
+		}
+		m := protowire.ConsumeFieldValue(number, typ, token)
+		if m < 0 {
+			return nil
+		}
+		token = token[m:]
+	}
+	return nil
 }
 
 func ms(since time.Time) float64 { return float64(time.Since(since).Microseconds()) / 1000 }
@@ -531,13 +657,6 @@ func sha256Hex(b []byte) string {
 	h := crypto.SHA256.New()
 	h.Write(b)
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }
 
 func rawCerts(certs []*x509.Certificate) [][]byte {
