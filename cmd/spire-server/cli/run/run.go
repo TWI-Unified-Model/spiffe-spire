@@ -134,6 +134,12 @@ type experimentalConfig struct {
 	// CredentialAcquisition configures attested credential acquisition (TACRA).
 	CredentialAcquisition *credentialacquisition.Config `hcl:"credential_acquisition"`
 
+	// CredentialAcquisitionUnusedKeyPositions holds the keys inside the
+	// credential_acquisition block that the CAS Server Plug-in does not
+	// declare. ParseFile fills it: the configuration of the Plug-in does not
+	// record them itself.
+	CredentialAcquisitionUnusedKeyPositions map[string][]token.Pos `hcl:"-"`
+
 	UnusedKeyPositions map[string][]token.Pos `hcl:",unusedKeyPositions"`
 }
 
@@ -354,6 +360,14 @@ func ParseFile(path string, expandEnv bool) (*Config, error) {
 
 	if err := hcl.Decode(&c, data); err != nil {
 		return nil, fmt.Errorf("unable to decode configuration at %q: %w", path, err)
+	}
+
+	unused, err := unusedCredentialAcquisitionKeys(data)
+	if err != nil {
+		return nil, fmt.Errorf("unable to decode configuration at %q: %w", path, err)
+	}
+	if len(unused) != 0 {
+		c.Server.Experimental.CredentialAcquisitionUnusedKeyPositions = unused
 	}
 
 	return c, nil
@@ -1143,6 +1157,10 @@ func checkForUnknownConfig(c *Config, l logrus.FieldLogger) (err error) {
 		// if len(c.Server.Experimental.UnusedKeyPositions) != 0 {
 		//	detectedUnknown("experimental", c.Server.Experimental.UnusedKeyPositions)
 		// }
+
+		if unused := c.Server.Experimental.CredentialAcquisitionUnusedKeyPositions; len(unused) != 0 {
+			detectedUnknown("experimental.credential_acquisition", unused)
+		}
 
 		if c.Server.Federation != nil {
 			// TODO: Re-enable unused key detection for federation config. See
