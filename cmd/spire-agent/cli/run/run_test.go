@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TWI-Unified-Model/tacra/container"
 	"github.com/hashicorp/hcl"
 	"github.com/hashicorp/hcl/hcl/ast"
 	"github.com/sirupsen/logrus"
@@ -1961,14 +1962,14 @@ func TestNewAgentConfig(t *testing.T) {
 			msg: "credential_acquisition names the allowed algorithms in the order of preference",
 			input: func(c *Config) {
 				c.Agent.Experimental.CredentialAcquisition = &credentialAcquisitionConfig{
-					AllowedCSKAlgorithms: []string{"ecdsa-p384-sha384", "ecdsa-p256-sha256"},
-					AllowedCEKAlgorithms: []string{"DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"},
+					AllowedCSKAlgorithms: []string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256},
+					AllowedCEKAlgorithms: []string{container.AcceptableDHKEMP256},
 				}
 			},
 			test: func(t *testing.T, ac *agent.Config) {
 				expect, err := workload.NewCAAPIPolicy(
-					[]string{"ecdsa-p384-sha384", "ecdsa-p256-sha256"},
-					[]string{"DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"},
+					[]string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256},
+					[]string{container.AcceptableDHKEMP256},
 				)
 				require.NoError(t, err)
 				require.NotNil(t, ac.CAAPIPolicy)
@@ -1979,11 +1980,11 @@ func TestNewAgentConfig(t *testing.T) {
 			msg: "credential_acquisition with one list, and the other list is the default one",
 			input: func(c *Config) {
 				c.Agent.Experimental.CredentialAcquisition = &credentialAcquisitionConfig{
-					AllowedCSKAlgorithms: []string{"ecdsa-p384-sha384"},
+					AllowedCSKAlgorithms: []string{workload.CSKAlgorithmECDSAP384},
 				}
 			},
 			test: func(t *testing.T, ac *agent.Config) {
-				expect, err := workload.NewCAAPIPolicy([]string{"ecdsa-p384-sha384"}, nil)
+				expect, err := workload.NewCAAPIPolicy([]string{workload.CSKAlgorithmECDSAP384}, nil)
 				require.NoError(t, err)
 				require.NotNil(t, ac.CAAPIPolicy)
 				require.Equal(t, expect, *ac.CAAPIPolicy)
@@ -2117,14 +2118,14 @@ plugins {}
 	require.NoError(t, hcl.Decode(c, configString))
 
 	require.NotNil(t, c.Agent.Experimental.CredentialAcquisition)
-	require.Equal(t, []string{"ecdsa-p384-sha384", "ecdsa-p256-sha256"}, c.Agent.Experimental.CredentialAcquisition.AllowedCSKAlgorithms)
+	require.Equal(t, []string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256}, c.Agent.Experimental.CredentialAcquisition.AllowedCSKAlgorithms)
 	require.Nil(t, c.Agent.Experimental.CredentialAcquisition.AllowedCEKAlgorithms)
 
 	valid := defaultValidConfig()
 	valid.Agent.Experimental.CredentialAcquisition = c.Agent.Experimental.CredentialAcquisition
 	ac, err := NewAgentConfig(valid, nil, false)
 	require.NoError(t, err)
-	expect, err := workload.NewCAAPIPolicy([]string{"ecdsa-p384-sha384", "ecdsa-p256-sha256"}, nil)
+	expect, err := workload.NewCAAPIPolicy([]string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, ac.CAAPIPolicy)
 	require.Equal(t, expect, *ac.CAAPIPolicy)

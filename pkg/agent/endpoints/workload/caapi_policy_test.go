@@ -71,9 +71,9 @@ func TestNewCAAPIPolicy(t *testing.T) {
 
 	// ECDSA P-384 first: the Server accepts both CSK algorithms, and the
 	// policy decides. The list of CEK algorithms is not set.
-	policy, err = NewCAAPIPolicy([]string{cskECDSAP384, cskECDSAP256}, nil)
+	policy, err = NewCAAPIPolicy([]string{CSKAlgorithmECDSAP384, CSKAlgorithmECDSAP256}, nil)
 	require.NoError(t, err)
-	signing, err := policy.signingAlgorithm([]string{cskECDSAP256, cskECDSAP384})
+	signing, err := policy.signingAlgorithm([]string{CSKAlgorithmECDSAP256, CSKAlgorithmECDSAP384})
 	require.NoError(t, err)
 	require.Equal(t, caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P384, signing)
 	require.Equal(t, DefaultCAAPIPolicy().cekAlgorithms, policy.cekAlgorithms)
@@ -109,18 +109,18 @@ func TestNewCAAPIPolicy(t *testing.T) {
 		},
 		{
 			name:       "a CSK algorithm that the Agent does not support",
-			allowedCSK: []string{cskECDSAP256, "ecdsa-p521-sha512"},
+			allowedCSK: []string{CSKAlgorithmECDSAP256, "ecdsa-p521-sha512"},
 			expectErr:  `"ecdsa-p521-sha512" is not a CSK algorithm that the Agent supports; the supported CSK algorithms are ["ecdsa-p256-sha256" "ecdsa-p384-sha384"]`,
 		},
 		{
 			name:       "a CSK algorithm in the list of CEK algorithms",
-			allowedCEK: []string{cskECDSAP256},
+			allowedCEK: []string{CSKAlgorithmECDSAP256},
 			expectErr: `"ecdsa-p256-sha256" is not a CEK algorithm that the Agent supports; ` +
 				`the supported CEK algorithms are ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM" "DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM"]`,
 		},
 		{
 			name:       "a CSK algorithm that is listed twice",
-			allowedCSK: []string{cskECDSAP256, cskECDSAP384, cskECDSAP256},
+			allowedCSK: []string{CSKAlgorithmECDSAP256, CSKAlgorithmECDSAP384, CSKAlgorithmECDSAP256},
 			expectErr:  `the CSK algorithm "ecdsa-p256-sha256" is listed twice`,
 		},
 		{

@@ -49,16 +49,16 @@ func (a caapiCEKAlgorithm) algorithmName() string {
 // The names of ECDSA P-256 and ECDSA P-384 among the acceptable CSK
 // algorithms of the Server.
 const (
-	cskECDSAP256 = "ecdsa-p256-sha256"
-	cskECDSAP384 = "ecdsa-p384-sha384"
+	CSKAlgorithmECDSAP256 = "ecdsa-p256-sha256"
+	CSKAlgorithmECDSAP384 = "ecdsa-p384-sha384"
 )
 
 // supportedCSKAlgorithms lists every CSK algorithm that both the Server and
 // CAAPI define, in the order of the default policy: ECDSA P-256 first and
 // ECDSA P-384 second.
 var supportedCSKAlgorithms = []caapiCSKAlgorithm{
-	{name: cskECDSAP256, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P256},
-	{name: cskECDSAP384, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P384},
+	{name: CSKAlgorithmECDSAP256, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P256},
+	{name: CSKAlgorithmECDSAP384, caapi: caapiv1.SigningAlgorithm_SIGNING_ALGORITHM_ECDSA_P384},
 }
 
 // supportedCEKAlgorithms lists every CEK algorithm that both the Server and
