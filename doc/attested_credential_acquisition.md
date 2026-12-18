@@ -176,6 +176,11 @@ The settings are those of the CAS Server Plug-in, and
 describes each of them. Every duration is a string with its unit, as elsewhere
 in the SPIRE configuration: `2m`, `90s`.
 
+SPIRE Server does not start when the block holds a key that the plug-in does
+not declare, at any depth. It logs `Unknown configuration detected` with the
+section `experimental.credential_acquisition` and the key, for example
+`target[spiffe://example.org].acceptable_cks`.
+
 SPIRE Server mints the X509-SVID with its own CA. It refuses a configuration
 with a `credential_authority`, or with a `certificate_name` or a
 `certificate_validity` for a Target: those settings are for a host of the
