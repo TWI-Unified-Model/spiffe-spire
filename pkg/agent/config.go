@@ -9,6 +9,7 @@ import (
 	loggerv1 "github.com/spiffe/spire/pkg/agent/api/logger/v1"
 	"github.com/spiffe/spire/pkg/agent/broker"
 	"github.com/spiffe/spire/pkg/agent/endpoints"
+	"github.com/spiffe/spire/pkg/agent/endpoints/workload"
 	"github.com/spiffe/spire/pkg/agent/manager"
 	"github.com/spiffe/spire/pkg/agent/trustbundlesources"
 	"github.com/spiffe/spire/pkg/agent/workloadkey"
@@ -151,6 +152,10 @@ type Config struct {
 
 	// WorkloadAPIRateLimit configures per-selector-set rate limiting for Workload API and SDS methods.
 	WorkloadAPIRateLimit WorkloadAPIRateLimitConfig
+
+	// CAAPIPolicy is the policy for the CSK algorithms and the CEK algorithms
+	// of a CAAPI initiation. When it is nil, the default policy applies.
+	CAAPIPolicy *workload.CAAPIPolicy
 }
 
 // BrokerConfig mirrors the agent's `experimental.broker {}` HCL block.

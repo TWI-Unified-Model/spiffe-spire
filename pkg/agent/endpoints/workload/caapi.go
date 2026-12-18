@@ -24,13 +24,13 @@ import (
 type CAAPI struct {
 	caapiv1.UnimplementedCredentialAcquisitionServiceServer
 	handler *Handler
-	policy  caapiPolicy
+	policy  CAAPIPolicy
 }
 
 // NewCAAPI serves CAAPI with the Workload API handler of the Agent, and with
-// the default policy for the CSK algorithms and the CEK algorithms.
-func NewCAAPI(handler *Handler) *CAAPI {
-	return &CAAPI{handler: handler, policy: defaultCAAPIPolicy()}
+// the policy for the CSK algorithms and the CEK algorithms.
+func NewCAAPI(handler *Handler, policy CAAPIPolicy) *CAAPI {
+	return &CAAPI{handler: handler, policy: policy}
 }
 
 var caapiCredentialTypes = map[caapiv1.CredentialType]workload.CredentialType{
