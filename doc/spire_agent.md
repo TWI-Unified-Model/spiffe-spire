@@ -122,6 +122,7 @@ When `experimental.require_pq_kem` is enabled, it overrides `min_tls_version` an
 | `server_load_balancing_config` | The load balancing policies used for connections to the SPIRE server. See [Server Load Balancing](#server-load-balancing).                                                          | round robin             |
 | `sync_retry_backoff`           | Backoff applied between failed synchronizations with the SPIRE server. See [Sync Retry Backoff](#sync-retry-backoff).                                                               |                         |
 | `use_xds`                      | Resolve the SPIRE server via xDS instead of DNS. See [xDS Server Resolution](#xds-server-resolution).                                                                               | false                   |
+| `credential_acquisition`       | The CSK algorithms and the CEK algorithms that the Agent allows in a CAAPI initiation. See [attested credential acquisition](/doc/attested_credential_acquisition.md).              |                         |
 
 ### Server Load Balancing
 

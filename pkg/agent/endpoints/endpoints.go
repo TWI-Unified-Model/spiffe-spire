@@ -89,7 +89,11 @@ func New(c Config) *Endpoints {
 	// handler, beside the Workload API.
 	var caapiServer caapiv1.CredentialAcquisitionServiceServer
 	if handler, ok := workloadAPIServer.(*workload.Handler); ok {
-		caapiServer = workload.NewCAAPI(handler)
+		policy := workload.DefaultCAAPIPolicy()
+		if c.CAAPIPolicy != nil {
+			policy = *c.CAAPIPolicy
+		}
+		caapiServer = workload.NewCAAPI(handler, policy)
 	}
 
 	var sdsv3Server secret_v3.SecretDiscoveryServiceServer
