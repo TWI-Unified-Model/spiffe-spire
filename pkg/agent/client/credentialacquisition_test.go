@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/TWI-Unified-Model/tacra/constants"
 	credentialacquisitionv1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/credentialacquisition/v1"
 	"github.com/spiffe/spire-api-sdk/proto/spire/api/types"
 	"github.com/spiffe/spire/test/spiretest"
@@ -69,7 +70,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 		FreshnessKind:   types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
 		FreshnessHandle: []byte("0123456789abcdef0123456789abcdef"),
 		ExpiresIn:       300,
-		AcceptableCsk:   []string{"ecdsa-p256-sha256"},
+		AcceptableCsk:   []string{constants.CSKAlgorithmECDSAP256},
 	}
 
 	t.Run("success keeps the connection", func(t *testing.T) {

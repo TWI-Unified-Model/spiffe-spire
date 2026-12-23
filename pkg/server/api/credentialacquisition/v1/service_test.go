@@ -14,6 +14,7 @@ import (
 
 	acquisition "github.com/TWI-Unified-Model/tacra/casserver"
 	"github.com/TWI-Unified-Model/tacra/constants"
+	"github.com/TWI-Unified-Model/tacra/container"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	credentialacquisitionv1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/credentialacquisition/v1"
@@ -177,7 +178,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 		FreshnessKind:           constants.FreshnessKindPresentNonce,
 		Handle:                  testHandle,
 		ExpiresInSeconds:        300,
-		AcceptableCSKAlgorithms: []string{"ecdsa-p256-sha256"},
+		AcceptableCSKAlgorithms: []string{constants.CSKAlgorithmECDSAP256},
 		AcceptableEvidence:      []string{"application/vnd.veraison.tsm-report+cbor"},
 	}
 
@@ -209,7 +210,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 			FreshnessKind:      types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
 			FreshnessHandle:    testHandle,
 			ExpiresIn:          300,
-			AcceptableCsk:      []string{"ecdsa-p256-sha256"},
+			AcceptableCsk:      []string{constants.CSKAlgorithmECDSAP256},
 			AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
 		}, resp)
 		require.Equal(t, &acquisition.Initiation{
@@ -224,7 +225,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 			FreshnessKind:       constants.FreshnessKindPresentNonce,
 			Handle:              testHandle,
 			ExpiresInSeconds:    300,
-			AcceptableCEKSuites: []string{"MLKEM768-P256+HKDF-SHA256+AES-256-GCM"},
+			AcceptableCEKSuites: []string{container.AcceptableMLKEM768P256},
 			AcceptableEvidence:  []string{"application/vnd.veraison.tsm-report+cbor"},
 		}
 		resp, err := st.client.InitiateCredentialAcquisition(ctx, &credentialacquisitionv1.InitiateCredentialAcquisitionRequest{
@@ -236,7 +237,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 			FreshnessKind:      types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
 			FreshnessHandle:    testHandle,
 			ExpiresIn:          300,
-			AcceptableCek:      []string{"MLKEM768-P256+HKDF-SHA256+AES-256-GCM"},
+			AcceptableCek:      []string{container.AcceptableMLKEM768P256},
 			AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
 		}, resp)
 	})

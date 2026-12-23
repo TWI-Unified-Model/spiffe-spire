@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/TWI-Unified-Model/tacra/constants"
 	"github.com/sirupsen/logrus"
 	workloadPB "github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -48,7 +49,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 		FreshnessKind:      types.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
 		FreshnessHandle:    testHandle,
 		ExpiresIn:          300,
-		AcceptableCsk:      []string{"ecdsa-p256-sha256"},
+		AcceptableCsk:      []string{constants.CSKAlgorithmECDSAP256},
 		AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
 	}
 	workloadResp := &workloadPB.InitiateCredentialAcquisitionResponse{
@@ -56,7 +57,7 @@ func TestInitiateCredentialAcquisition(t *testing.T) {
 		FreshnessKind:      workloadPB.FreshnessKind_FRESHNESS_KIND_PRESENT_NONCE,
 		FreshnessHandle:    testHandle,
 		ExpiresIn:          300,
-		AcceptableCsk:      []string{"ecdsa-p256-sha256"},
+		AcceptableCsk:      []string{constants.CSKAlgorithmECDSAP256},
 		AcceptableEvidence: []string{"application/vnd.veraison.tsm-report+cbor"},
 	}
 
