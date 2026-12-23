@@ -2,56 +2,159 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"testing"
 
+	"github.com/TWI-Unified-Model/tacra/constants"
+	"github.com/TWI-Unified-Model/tacra/container"
 	"github.com/TWI-Unified-Model/tacra/platform"
 	"github.com/TWI-Unified-Model/tacra/platform/azuretdx"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// An Enrollment uses the first CSK algorithm of the Workload that the
-// Credential Authority accepts, whatever the order of its list.
-func TestChooseCSKAlgorithm(t *testing.T) {
+// testPlugin is a Platform Plug-in that generates keys for the given
+// algorithms: for any other algorithm it returns the same error as a plug-in
+// that does not support the algorithm.
+type testPlugin struct {
+	platform.Plugin
+	cskAlgorithms []platform.SigningAlgorithm
+	cekAlgorithms []platform.EncryptionAlgorithm
+}
+
+func (p testPlugin) GenerateCSK(alg platform.SigningAlgorithm) (*platform.KeyPair, error) {
+	if !slices.Contains(p.cskAlgorithms, alg) {
+		return nil, fmt.Errorf("%w: %d", platform.ErrUnsupportedSigningAlgorithm, alg)
+	}
+	if alg == platform.SigningAlgorithmECDSAP384 {
+		return platform.NewP384KeyPair()
+	}
+	return platform.NewP256KeyPair()
+}
+
+func (p testPlugin) GenerateCEK(alg platform.EncryptionAlgorithm) (*platform.KeyPair, error) {
+	if !slices.Contains(p.cekAlgorithms, alg) {
+		return nil, fmt.Errorf("%w: %d", platform.ErrUnsupportedEncryptionAlgorithm, alg)
+	}
+	if alg == platform.EncryptionAlgorithmMLKEM768P256 {
+		return platform.NewMLKEM768P256KeyPair()
+	}
+	return platform.NewP256KeyPair()
+}
+
+// An Enrollment uses the first CSK algorithm of the list of acceptable
+// algorithms that the Workload supports. It is an error when the list is
+// empty, or when the Workload does not support any algorithm on the list.
+func TestGenerateCSK(t *testing.T) {
+	p256, p384 := constants.CSKAlgorithmECDSAP256, constants.CSKAlgorithmECDSAP384
+	both := []platform.SigningAlgorithm{platform.SigningAlgorithmECDSAP256, platform.SigningAlgorithmECDSAP384}
+	const unknown = "a name that the Workload does not know"
 	for _, tt := range []struct {
 		name            string
-		acceptable      []string
-		expectSigning   platform.SigningAlgorithm
+		ciphers         []string
+		supported       []platform.SigningAlgorithm
+		expectCurve     elliptic.Curve
 		expectSignature x509.SignatureAlgorithm
 	}{
-		{
-			name:            "ECDSA P-256 alone",
-			acceptable:      []string{cskECDSAP256},
-			expectSigning:   platform.SigningAlgorithmECDSAP256,
-			expectSignature: x509.ECDSAWithSHA256,
-		},
-		{
-			name:            "ECDSA P-384 alone",
-			acceptable:      []string{cskECDSAP384},
-			expectSigning:   platform.SigningAlgorithmECDSAP384,
-			expectSignature: x509.ECDSAWithSHA384,
-		},
-		{
-			name:            "both, ECDSA P-384 listed first",
-			acceptable:      []string{cskECDSAP384, cskECDSAP256},
-			expectSigning:   platform.SigningAlgorithmECDSAP256,
-			expectSignature: x509.ECDSAWithSHA256,
-		},
+		{name: "ECDSA P-256 alone", ciphers: []string{p256}, supported: both, expectCurve: elliptic.P256(), expectSignature: x509.ECDSAWithSHA256},
+		{name: "ECDSA P-384 alone", ciphers: []string{p384}, supported: both, expectCurve: elliptic.P384(), expectSignature: x509.ECDSAWithSHA384},
+		{name: "both, ECDSA P-384 listed first", ciphers: []string{p384, p256}, supported: both, expectCurve: elliptic.P384(), expectSignature: x509.ECDSAWithSHA384},
+		{name: "both, ECDSA P-256 listed first", ciphers: []string{p256, p384}, supported: both, expectCurve: elliptic.P256(), expectSignature: x509.ECDSAWithSHA256},
+		{name: "a name that the Workload does not know comes first", ciphers: []string{unknown, p384, p256}, supported: both,
+			expectCurve: elliptic.P384(), expectSignature: x509.ECDSAWithSHA384},
+		{name: "an algorithm that the Platform Plug-in does not support comes first", ciphers: []string{p384, p256},
+			supported: []platform.SigningAlgorithm{platform.SigningAlgorithmECDSAP256}, expectCurve: elliptic.P256(), expectSignature: x509.ECDSAWithSHA256},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			algorithm, err := chooseCSKAlgorithm(tt.acceptable)
+			csk, algorithm, err := generateCSK(testPlugin{cskAlgorithms: tt.supported}, tt.ciphers)
 			require.NoError(t, err)
-			require.Equal(t, tt.expectSigning, algorithm.signing)
+			key, ok := csk.Public().(*ecdsa.PublicKey)
+			require.True(t, ok)
+			require.Equal(t, tt.expectCurve, key.Curve)
 			require.Equal(t, tt.expectSignature, algorithm.signature)
 		})
 	}
 
-	const unsupported = "rsa-2048-sha256"
-	_, err := chooseCSKAlgorithm([]string{unsupported})
-	require.EqualError(t, err, fmt.Sprintf("the Credential Authority accepts [%s], this Workload signs with [%s %s]", unsupported, cskECDSAP256, cskECDSAP384))
+	for _, tt := range []struct {
+		name      string
+		ciphers   []string
+		supported []platform.SigningAlgorithm
+	}{
+		{name: "an empty list", supported: both},
+		{name: "a name that the Workload does not know", ciphers: []string{unknown}, supported: both},
+		{name: "the CEK algorithms", ciphers: []string{container.AcceptableMLKEM768P256, container.AcceptableDHKEMP256}, supported: both},
+		{name: "an algorithm that the Platform Plug-in does not support", ciphers: []string{p384},
+			supported: []platform.SigningAlgorithm{platform.SigningAlgorithmECDSAP256}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expected := "the Credential Authority does not name any CSK algorithm"
+			if len(tt.ciphers) > 0 {
+				expected = fmt.Sprintf("the Credential Authority accepts %q, and this Workload does not support any of them", tt.ciphers)
+			}
+			_, _, err := generateCSK(testPlugin{cskAlgorithms: tt.supported}, tt.ciphers)
+			require.EqualError(t, err, expected)
+		})
+	}
+}
+
+// A Retrieval uses the first CEK algorithm of the list of acceptable
+// algorithms that the Workload supports. It is an error when the list is
+// empty, or when the Workload does not support any algorithm on the list.
+func TestGenerateCEK(t *testing.T) {
+	hybrid, p256 := container.AcceptableMLKEM768P256, container.AcceptableDHKEMP256
+	both := []platform.EncryptionAlgorithm{platform.EncryptionAlgorithmMLKEM768P256, platform.EncryptionAlgorithmECDHP256}
+	const unknown = "a name that the Workload does not know"
+	for _, tt := range []struct {
+		name      string
+		ciphers   []string
+		supported []platform.EncryptionAlgorithm
+		expect    string
+	}{
+		{name: "both, MLKEM768-P256 listed first", ciphers: []string{hybrid, p256}, supported: both, expect: hybrid},
+		{name: "both, ECDH P-256 listed first", ciphers: []string{p256, hybrid}, supported: both, expect: p256},
+		{name: "a name that the Workload does not know comes first", ciphers: []string{unknown, hybrid, p256}, supported: both, expect: hybrid},
+		{name: "an algorithm that the Platform Plug-in does not support comes first", ciphers: []string{hybrid, p256},
+			supported: []platform.EncryptionAlgorithm{platform.EncryptionAlgorithmECDHP256}, expect: p256},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cek, name, err := generateCEK(testPlugin{cekAlgorithms: tt.supported}, tt.ciphers)
+			require.NoError(t, err)
+			require.Equal(t, tt.expect, name)
+			cekPub, err := platform.CEKPub(cek.Public())
+			require.NoError(t, err)
+			suite, err := container.SuiteOfCEKPub(cekPub)
+			require.NoError(t, err)
+			expected, ok := container.SuiteOf(tt.expect)
+			require.True(t, ok)
+			require.Equal(t, expected, suite)
+		})
+	}
+
+	for _, tt := range []struct {
+		name      string
+		ciphers   []string
+		supported []platform.EncryptionAlgorithm
+	}{
+		{name: "an empty list", supported: both},
+		{name: "a name that the Workload does not know", ciphers: []string{unknown}, supported: both},
+		{name: "the CSK algorithms", ciphers: []string{constants.CSKAlgorithmECDSAP256, constants.CSKAlgorithmECDSAP384}, supported: both},
+		{name: "an algorithm that the Platform Plug-in does not support", ciphers: []string{hybrid},
+			supported: []platform.EncryptionAlgorithm{platform.EncryptionAlgorithmECDHP256}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expected := "the Secret Vault does not name any CEK algorithm"
+			if len(tt.ciphers) > 0 {
+				expected = fmt.Sprintf("the Secret Vault accepts %q, and this Workload does not support any of them", tt.ciphers)
+			}
+			_, _, err := generateCEK(testPlugin{cekAlgorithms: tt.supported}, tt.ciphers)
+			require.EqualError(t, err, expected)
+		})
+	}
 }
 
 // An empty -azurePCRs leaves the selection of the back-end; a list is read in

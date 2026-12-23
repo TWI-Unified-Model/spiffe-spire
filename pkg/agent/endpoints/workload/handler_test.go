@@ -2320,7 +2320,6 @@ type testParams struct {
 	RetrieveResponse              *credentialacquisitionv1.RetrieveCredentialResponse
 	CredentialAcquisitionErr      error
 	CredentialAcquisitionCalls    *credentialAcquisitionCalls
-	CAAPIPolicy                   *workload.CAAPIPolicy
 }
 
 func runTest(t *testing.T, params testParams, fn func(ctx context.Context, client workloadPB.SpiffeWorkloadAPIClient)) {
@@ -2359,16 +2358,9 @@ func runTestOverConn(t *testing.T, params testParams, fn func(ctx context.Contex
 		LogSelectors:                  params.LogSelectors,
 	})
 
-	// The policy of CAAPI is the default one when the test does not set it,
-	// as at the endpoints of the Agent.
-	caapiPolicy := workload.DefaultCAAPIPolicy()
-	if params.CAAPIPolicy != nil {
-		caapiPolicy = *params.CAAPIPolicy
-	}
-
 	server := grpctest.StartServer(t, func(s grpc.ServiceRegistrar) {
 		workloadPB.RegisterSpiffeWorkloadAPIServer(s, handler)
-		caapiv1.RegisterCredentialAcquisitionServiceServer(s, workload.NewCAAPI(handler, caapiPolicy))
+		caapiv1.RegisterCredentialAcquisitionServiceServer(s, workload.NewCAAPI(handler))
 	}, grpctest.Middleware(
 		middleware.WithLogger(log),
 		middleware.Preprocess(func(ctx context.Context, fullMethod string, req any) (context.Context, error) {

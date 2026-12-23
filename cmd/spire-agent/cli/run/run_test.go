@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TWI-Unified-Model/tacra/container"
 	"github.com/hashicorp/hcl"
 	"github.com/hashicorp/hcl/hcl/ast"
 	"github.com/sirupsen/logrus"
@@ -18,7 +17,6 @@ import (
 	"github.com/spiffe/spire/pkg/agent"
 	agentbroker "github.com/spiffe/spire/pkg/agent/broker"
 	"github.com/spiffe/spire/pkg/agent/client"
-	"github.com/spiffe/spire/pkg/agent/endpoints/workload"
 	"github.com/spiffe/spire/pkg/agent/manager"
 	"github.com/spiffe/spire/pkg/agent/workloadkey"
 	"github.com/spiffe/spire/pkg/common/log"
@@ -1951,73 +1949,6 @@ func TestNewAgentConfig(t *testing.T) {
 				require.True(t, ac.EnableWITSVIDs)
 			},
 		},
-		{
-			msg:   "credential_acquisition is not set, and the default CAAPI policy applies",
-			input: func(c *Config) {},
-			test: func(t *testing.T, ac *agent.Config) {
-				require.Nil(t, ac.CAAPIPolicy)
-			},
-		},
-		{
-			msg: "credential_acquisition names the allowed algorithms in the order of preference",
-			input: func(c *Config) {
-				c.Agent.Experimental.CredentialAcquisition = &credentialAcquisitionConfig{
-					AllowedCSKAlgorithms: []string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256},
-					AllowedCEKAlgorithms: []string{container.AcceptableDHKEMP256},
-				}
-			},
-			test: func(t *testing.T, ac *agent.Config) {
-				expect, err := workload.NewCAAPIPolicy(
-					[]string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256},
-					[]string{container.AcceptableDHKEMP256},
-				)
-				require.NoError(t, err)
-				require.NotNil(t, ac.CAAPIPolicy)
-				require.Equal(t, expect, *ac.CAAPIPolicy)
-			},
-		},
-		{
-			msg: "credential_acquisition with one list, and the other list is the default one",
-			input: func(c *Config) {
-				c.Agent.Experimental.CredentialAcquisition = &credentialAcquisitionConfig{
-					AllowedCSKAlgorithms: []string{workload.CSKAlgorithmECDSAP384},
-				}
-			},
-			test: func(t *testing.T, ac *agent.Config) {
-				expect, err := workload.NewCAAPIPolicy([]string{workload.CSKAlgorithmECDSAP384}, nil)
-				require.NoError(t, err)
-				require.NotNil(t, ac.CAAPIPolicy)
-				require.Equal(t, expect, *ac.CAAPIPolicy)
-			},
-		},
-		{
-			// The CSK algorithm "ecdsa-p521-sha512" is invented for this case:
-			// TACRA does not define it.
-			msg: "credential_acquisition with an algorithm that the Agent does not support",
-			input: func(c *Config) {
-				c.Agent.Experimental.CredentialAcquisition = &credentialAcquisitionConfig{
-					AllowedCSKAlgorithms: []string{"ecdsa-p521-sha512"},
-				}
-			},
-			expectError:        true,
-			requireErrorPrefix: `credential_acquisition: "ecdsa-p521-sha512" is not a CSK algorithm that the Agent supports`,
-			test: func(t *testing.T, ac *agent.Config) {
-				require.Nil(t, ac)
-			},
-		},
-		{
-			msg: "credential_acquisition with an empty list",
-			input: func(c *Config) {
-				c.Agent.Experimental.CredentialAcquisition = &credentialAcquisitionConfig{
-					AllowedCEKAlgorithms: []string{},
-				}
-			},
-			expectError:        true,
-			requireErrorPrefix: "credential_acquisition: the list of allowed CEK algorithms is empty",
-			test: func(t *testing.T, ac *agent.Config) {
-				require.Nil(t, ac)
-			},
-		},
 	}
 	cases = append(cases, newAgentConfigCasesOS(t)...)
 	for _, testCase := range cases {
@@ -2098,58 +2029,6 @@ plugins {}
 	require.Equal(t, uint16(tls.VersionTLS13), ac.TLSPolicy.TLSCfg.MinTLSVersion)
 	require.Nil(t, ac.TLSPolicy.TLSCfg.CipherSuites)
 	require.Equal(t, []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}, ac.TLSPolicy.TLSCfg.CurvePreferences)
-}
-
-// The credential_acquisition block is read from the configuration file: a
-// list that the file does not name stays unset, and a list that the file
-// names as empty is refused.
-func TestParseCredentialAcquisitionFromHCL(t *testing.T) {
-	const configString = `
-agent {
-    experimental {
-        credential_acquisition {
-            allowed_csk = ["ecdsa-p384-sha384", "ecdsa-p256-sha256"]
-        }
-    }
-}
-plugins {}
-`
-	c := &Config{}
-	require.NoError(t, hcl.Decode(c, configString))
-
-	require.NotNil(t, c.Agent.Experimental.CredentialAcquisition)
-	require.Equal(t, []string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256}, c.Agent.Experimental.CredentialAcquisition.AllowedCSKAlgorithms)
-	require.Nil(t, c.Agent.Experimental.CredentialAcquisition.AllowedCEKAlgorithms)
-
-	valid := defaultValidConfig()
-	valid.Agent.Experimental.CredentialAcquisition = c.Agent.Experimental.CredentialAcquisition
-	ac, err := NewAgentConfig(valid, nil, false)
-	require.NoError(t, err)
-	expect, err := workload.NewCAAPIPolicy([]string{workload.CSKAlgorithmECDSAP384, workload.CSKAlgorithmECDSAP256}, nil)
-	require.NoError(t, err)
-	require.NotNil(t, ac.CAAPIPolicy)
-	require.Equal(t, expect, *ac.CAAPIPolicy)
-
-	const emptyListString = `
-agent {
-    experimental {
-        credential_acquisition {
-            allowed_cek = []
-        }
-    }
-}
-plugins {}
-`
-	c = &Config{}
-	require.NoError(t, hcl.Decode(c, emptyListString))
-	require.NotNil(t, c.Agent.Experimental.CredentialAcquisition)
-	require.NotNil(t, c.Agent.Experimental.CredentialAcquisition.AllowedCEKAlgorithms)
-	require.Empty(t, c.Agent.Experimental.CredentialAcquisition.AllowedCEKAlgorithms)
-
-	valid = defaultValidConfig()
-	valid.Agent.Experimental.CredentialAcquisition = c.Agent.Experimental.CredentialAcquisition
-	_, err = NewAgentConfig(valid, nil, false)
-	require.EqualError(t, err, "credential_acquisition: the list of allowed CEK algorithms is empty")
 }
 
 func TestParseBrokerAllowedReferenceTypes(t *testing.T) {
@@ -2342,16 +2221,6 @@ func TestWarnOnUnknownConfig(t *testing.T) {
 			expectedLogEntries: []logEntry{
 				{
 					section: "log_file_rotation",
-					keys:    "unknown_option1,unknown_option2",
-				},
-			},
-		},
-		{
-			msg:      "in nested credential_acquisition block",
-			confFile: "agent_bad_nested_credential_acquisition_block.conf",
-			expectedLogEntries: []logEntry{
-				{
-					section: "experimental.credential_acquisition",
 					keys:    "unknown_option1,unknown_option2",
 				},
 			},
