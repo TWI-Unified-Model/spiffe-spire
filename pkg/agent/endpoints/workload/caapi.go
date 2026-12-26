@@ -61,7 +61,7 @@ func refused(ctx context.Context, msg string, err error) error {
 // error when it names another mode, or when it names a Freshness Kind that is
 // not defined by TACRA. The Agent carries the list of acceptable algorithms
 // as the Server answered it and does not choose from it: the Attester
-// generates its key for the first algorithm of the list that it supports, and
+// generates its key for the first algorithm on the list that it supports, and
 // its Evidence binds the list.
 func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.InitiateCredentialAcquistionRequest) (*caapiv1.InitiateCredentialAcquisitionResponse, error) {
 	credentialType, err := caapiCredentialType(req.GetCredentialType())

@@ -47,7 +47,7 @@ func (p testPlugin) GenerateCEK(alg platform.EncryptionAlgorithm) (*platform.Key
 	return platform.NewP256KeyPair()
 }
 
-// An Enrollment uses the first CSK algorithm of the list of acceptable
+// An Enrollment uses the first CSK algorithm on the list of acceptable
 // algorithms that the Workload supports. It is an error when the list is
 // empty, or when the Workload does not support any algorithm on the list.
 func TestGenerateCSK(t *testing.T) {
@@ -102,7 +102,7 @@ func TestGenerateCSK(t *testing.T) {
 	}
 }
 
-// A Retrieval uses the first CEK algorithm of the list of acceptable
+// A Retrieval uses the first CEK algorithm on the list of acceptable
 // algorithms that the Workload supports. It is an error when the list is
 // empty, or when the Workload does not support any algorithm on the list.
 func TestGenerateCEK(t *testing.T) {

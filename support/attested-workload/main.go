@@ -287,7 +287,7 @@ func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdCha
 // enroll is Enroll-Credential: a Credential Signing Key, a CSR, Evidence bound
 // to the CSR, and an X509-SVID for the key.
 func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string) error {
-	// 2. The Credential Signing Key, for the first algorithm of the list of
+	// 2. The Credential Signing Key, for the first algorithm on the list of
 	// acceptable algorithms that this Workload supports, and the CSR that
 	// proves possession of it.
 	csk, algorithm, err := generateCSK(plugin, initiation.AcceptableCsk)
@@ -405,7 +405,7 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 // the Secret Vault accepts, Evidence bound to its public half, and the
 // container the Secret Vault sealed to it, opened here and nowhere else.
 func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string, vaultKey *ecdsa.PublicKey, maxValidity time.Duration) error {
-	// 2. The Credential Encryption Key, for the first algorithm of the list of
+	// 2. The Credential Encryption Key, for the first algorithm on the list of
 	// acceptable algorithms that this Workload supports.
 	cek, algorithm, err := generateCEK(plugin, initiation.AcceptableCek)
 	if err != nil {
@@ -509,7 +509,7 @@ func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin
 	return os.WriteFile(filepath.Join(out, format.file), evidence.Token, 0o644) //nolint:gosec // the Evidence is public material
 }
 
-// generateCSK generates the CSK for the first algorithm of the list of
+// generateCSK generates the CSK for the first algorithm on the list of
 // acceptable algorithms that this Workload supports, as TACRA requires of the
 // Attester, and returns that algorithm with the key. It passes over a name
 // that the Workload does not know and an algorithm that the Platform Plug-in
@@ -537,7 +537,7 @@ func generateCSK(plugin platform.Plugin, ciphers []string) (*platform.KeyPair, c
 	return nil, cskAlgorithm{}, fmt.Errorf("the Credential Authority accepts %q, and this Workload does not support any of them", ciphers)
 }
 
-// generateCEK generates the CEK for the first algorithm of the list of
+// generateCEK generates the CEK for the first algorithm on the list of
 // acceptable algorithms that this Workload supports, and returns the name of
 // that algorithm with the key. It follows the same rule as generateCSK.
 func generateCEK(plugin platform.Plugin, ciphers []string) (*platform.KeyPair, string, error) {

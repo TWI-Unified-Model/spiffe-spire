@@ -61,7 +61,7 @@ binding_input = len32(freshness) || freshness || len32(target) || target || len3
 it, `subject` the DER CSR in Enrollment or CEKpub in Retrieval, and `ciphers`
 the list of acceptable algorithms as the initiation answered it: for each
 algorithm on the list, `len32(name) || name`, where `name` is the name of the
-algorithm. The Workload generates its key for the first algorithm of the list
+algorithm. The Workload generates its key for the first algorithm on the list
 that it supports. The Server recomputes the digest from what it received and
 from the list that it accepts for the request, and refuses Evidence that does
 not bind the key or that binds another list. The binding object of the request
@@ -233,8 +233,8 @@ Enrollment it writes the X509-SVID, its key and the bundle; in Retrieval it
 opens the container with its CEK, checks the associated data and, when a key is
 given with `-vaultOriginKey`, the origin signature of the Secret Vault, and
 writes the credential it received. `result.json` records the exchange.
-Enrollment uses the first CSK algorithm of the list of acceptable algorithms
-that the Workload supports, and Retrieval uses the first CEK algorithm of the
+Enrollment uses the first CSK algorithm on the list of acceptable algorithms
+that the Workload supports, and Retrieval uses the first CEK algorithm on the
 list that the Workload supports. The Workload supports ECDSA P-256 and ECDSA
 P-384 for the CSK, and MLKEM768-P256 and ECDH P-256 for the CEK. The CSR
 carries an empty subject: the binding value names the Target, and the Server
