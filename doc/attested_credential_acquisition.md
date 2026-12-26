@@ -34,8 +34,9 @@ the registration entry and its own identity when it forwards them.
 
 **InitiateCredentialAcquisition** names the Target, and may name a Credential
 Type and a Credential Hint. The answer carries the mode, enroll or retrieve,
-the Freshness Kind and the Freshness Handle, how long the Handle lives, and
-the CSK algorithms, the CEK suites and the Evidence formats accepted.
+the Freshness Kind and the Freshness Handle, how long the Handle lives, the
+CSK algorithms or the CEK algorithms accepted, in the decreasing order of
+preference, and the Evidence formats accepted.
 
 **EnrollCredential** repeats the Target, the Freshness Kind and the Handle, and
 carries the CSR, the Evidence, its media type and the binding. The answer is
@@ -48,19 +49,23 @@ HPKE container that the CEK of the Workload alone opens.
 
 ### The binding
 
-The Evidence carries, as its freshness input (REPORT_DATA of SEV-SNP, REPORTDATA
+The Evidence carries, as its user data (REPORT_DATA of SEV-SNP, REPORTDATA
 of TDX, the nonce of a PSA attestation token), the SHA-512 digest of the binding
 input of TACRA:
 
 ```text
-binding_input = len32(freshness) || freshness || len32(target) || target || len32(subject) || subject
+binding_input = len32(freshness) || freshness || len32(target) || target || len32(subject) || subject || len32(ciphers) || ciphers
 ```
 
 `freshness` is the freshness element, `target` the Target as the Workload named
-it, and `subject` the DER CSR in Enrollment or CEKpub in Retrieval. The Server
-recomputes the digest from what it received and refuses Evidence that does not
-bind the key. The binding object of the request names the method,
-`binding-input`, and the hash, `sha512`.
+it, `subject` the DER CSR in Enrollment or CEKpub in Retrieval, and `ciphers`
+the list of acceptable algorithms as the initiation answered it: for each
+algorithm on the list, `len32(name) || name`, where `name` is the name of the
+algorithm. The Workload generates its key for the first algorithm on the list
+that it supports. The Server recomputes the digest from what it received and
+from the list that it accepts for the request, and refuses Evidence that does
+not bind the key or that binds another list. The binding object of the request
+names the method, `binding-input`, and the hash, `sha512`.
 
 ### Freshness
 
@@ -92,23 +97,18 @@ Agent attests the caller, picks its registration entry and forwards the call
 to the Server in the same way, and the refusals of the Workload API call are
 the same. Three things differ, because the CAAPI messages differ:
 
-- An initiation answers with one CSK algorithm or with one CEK algorithm: the
-  first entry of the policy of the Agent that the Server accepts. By default
-  the policy allows, for the CSK, ECDSA P-256 first and ECDSA P-384 second and,
-  for the CEK, MLKEM768-P256, the hybrid KEM of the container, first and ECDH
-  P-256 second. The configuration of the Agent sets the policy, as
-  [Configuration](#configuration) describes.
+- An initiation answers with one list of acceptable algorithms, `ciphers`: the
+  CSK algorithms of an Enrollment or the CEK algorithms of a Retrieval, as the
+  Server answered them. The Agent carries the list and does not choose from
+  it.
 - An enrollment answers with the X509-SVID and its chain as a PEM certificate
   bundle, leaf first, without the bundle of the trust domain.
 - A request names no binding: the Agent declares `binding-input` and `sha512`.
 
 CAAPI adds refusals of its own, for an answer of the Server that it cannot
-carry to the Workload. When the Server does not accept any entry of the
-policy, the Agent refuses the initiation with `FailedPrecondition`, and the
-refusal names what the Server accepts and what the policy allows. The Agent
-refuses with `Internal` a mode that is not supported by TACRA, a Freshness
-Kind that is not defined by TACRA, and an X509-SVID that is not a certificate
-chain.
+carry to the Workload. The Agent refuses with `Internal` a mode that is not
+supported by TACRA, a Freshness Kind that is not defined by TACRA, and an
+X509-SVID that is not a certificate chain.
 
 The security header of the Workload API, `workload.spiffe.io: true`, is
 required for the Workload API methods only: a CAAPI call does not carry it.
@@ -187,27 +187,6 @@ with a `credential_authority`, or with a `certificate_name` or a
 `certificate_validity` for a Target: those settings are for a host of the
 plug-in that has no CA of its own.
 
-The Agent has one block, for the policy of CAAPI:
-
-```hcl
-agent {
-    experimental {
-        credential_acquisition {
-            allowed_csk = ["ecdsa-p384-sha384", "ecdsa-p256-sha256"]
-            allowed_cek = ["MLKEM768-P256+HKDF-SHA256+AES-256-GCM"]
-        }
-    }
-}
-```
-
-| Setting | Description | Default |
-| --- | --- | --- |
-| `allowed_csk` | A list: the CSK algorithms that the Agent allows in a CAAPI initiation, in the order of preference. Allowed values are `ecdsa-p256-sha256` and `ecdsa-p384-sha384` | `ecdsa-p256-sha256` first and `ecdsa-p384-sha384` second |
-| `allowed_cek` | A list: the CEK algorithms that the Agent allows in a CAAPI initiation, in the order of preference. Allowed values are `MLKEM768-P256+HKDF-SHA256+AES-256-GCM` and `DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM` | `MLKEM768-P256+HKDF-SHA256+AES-256-GCM` first and `DHKEM(P-256, HKDF-SHA256)+HKDF-SHA256+AES-256-GCM` second |
-
-The Agent does not start with a list that is empty, with a list that names an
-algorithm twice, or with an algorithm that is not among the allowed values.
-
 ## Logging
 
 Each side logs with one mechanism per place, so that a reader knows where a
@@ -254,9 +233,12 @@ Enrollment it writes the X509-SVID, its key and the bundle; in Retrieval it
 opens the container with its CEK, checks the associated data and, when a key is
 given with `-vaultOriginKey`, the origin signature of the Secret Vault, and
 writes the credential it received. `result.json` records the exchange.
-Enrollment uses the first of ECDSA P-256 and ECDSA P-384 that the Credential
-Authority accepts, and the CSR carries an empty subject: the binding value
-names the Target, and the Server sets the subject of the X509-SVID.
+Enrollment uses the first CSK algorithm on the list of acceptable algorithms
+that the Workload supports, and Retrieval uses the first CEK algorithm on the
+list that the Workload supports. The Workload supports ECDSA P-256 and ECDSA
+P-384 for the CSK, and MLKEM768-P256 and ECDH P-256 for the CEK. The CSR
+carries an empty subject: the binding value names the Target, and the Server
+sets the subject of the X509-SVID.
 
 On an Azure confidential VM the TD is reached through the Hyper-V HCL and a
 vTPM, not configfs-tsm, so `-tee azure-tdx` takes the `platform/azuretdx`

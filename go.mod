@@ -21,12 +21,12 @@ require (
 	github.com/Keyfactor/ejbca-go-client-sdk v1.1.0
 	github.com/Masterminds/sprig/v3 v3.3.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/TWI-Unified-Model/tacra/casserver v0.0.0-20261216193523-e00803d680c4
-	github.com/TWI-Unified-Model/tacra/constants v0.0.0-20261112212256-c40a1def0f3a
+	github.com/TWI-Unified-Model/tacra/casserver v0.0.0-20261225201214-0231fdaba354
+	github.com/TWI-Unified-Model/tacra/constants v0.0.0-20261225201214-0231fdaba354
 	github.com/TWI-Unified-Model/tacra/container v0.0.0-20261202005345-1c62486e34a9
-	github.com/TWI-Unified-Model/tacra/gen/go v0.0.0-20261216193523-e00803d680c4
-	github.com/TWI-Unified-Model/tacra/platform v0.0.0-20261216193523-e00803d680c4
-	github.com/TWI-Unified-Model/tacra/platform/azuretdx v0.0.0-20261216193524-857049536f3f
+	github.com/TWI-Unified-Model/tacra/gen/go v0.0.0-20261225201214-0231fdaba354
+	github.com/TWI-Unified-Model/tacra/platform v0.0.0-20261225201214-0231fdaba354
+	github.com/TWI-Unified-Model/tacra/platform/azuretdx v0.0.0-20261225201214-0231fdaba354
 	github.com/andres-erbsen/clock v0.0.0-20160526145045-9e14626cd129
 	github.com/aws/aws-sdk-go-v2 v1.47.4
 	github.com/aws/aws-sdk-go-v2/config v1.33.9

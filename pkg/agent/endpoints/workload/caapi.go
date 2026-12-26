@@ -24,13 +24,11 @@ import (
 type CAAPI struct {
 	caapiv1.UnimplementedCredentialAcquisitionServiceServer
 	handler *Handler
-	policy  CAAPIPolicy
 }
 
-// NewCAAPI serves CAAPI with the Workload API handler of the Agent, and with
-// the policy for the CSK algorithms and the CEK algorithms.
-func NewCAAPI(handler *Handler, policy CAAPIPolicy) *CAAPI {
-	return &CAAPI{handler: handler, policy: policy}
+// NewCAAPI serves CAAPI with the Workload API handler of the Agent.
+func NewCAAPI(handler *Handler) *CAAPI {
+	return &CAAPI{handler: handler}
 }
 
 var caapiCredentialTypes = map[caapiv1.CredentialType]workload.CredentialType{
@@ -60,9 +58,11 @@ func refused(ctx context.Context, msg string, err error) error {
 
 // InitiateRemoteAttestation is Initiate-Credential-Acquisition. Only Enroll
 // and Retrieve modes are supported by TACRA. The answer of the Server is an
-// error when it names another mode, when it names a Freshness Kind that is
-// not defined by TACRA, or when it does not name any CSK algorithm or CEK
-// algorithm that the policy allows.
+// error when it names another mode, or when it names a Freshness Kind that is
+// not defined by TACRA. The Agent carries the list of acceptable algorithms
+// as the Server answered it and does not choose from it: the Attester
+// generates its key for the first algorithm on the list that it supports, and
+// its Evidence binds the list.
 func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.InitiateCredentialAcquistionRequest) (*caapiv1.InitiateCredentialAcquisitionResponse, error) {
 	credentialType, err := caapiCredentialType(req.GetCredentialType())
 	if err != nil {
@@ -90,17 +90,9 @@ func (c *CAAPI) InitiateRemoteAttestation(ctx context.Context, req *caapiv1.Init
 	}
 	switch resp.Mode {
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL:
-		algorithm, err := c.policy.signingAlgorithm(resp.AcceptableCsk)
-		if err != nil {
-			return nil, refused(ctx, "Initiate credential acquisition failed", err)
-		}
-		out.SigningAlgorithm = algorithm.Enum()
+		out.Ciphers = resp.AcceptableCsk
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE:
-		algorithm, err := c.policy.encryptionAlgorithm(resp.AcceptableCek)
-		if err != nil {
-			return nil, refused(ctx, "Initiate credential acquisition failed", err)
-		}
-		out.EncryptionAlgorithm = algorithm.Enum()
+		out.Ciphers = resp.AcceptableCek
 	default:
 		return nil, refused(ctx, "Initiate credential acquisition failed", status.Errorf(codes.Internal, "the Server answered the mode %v; the allowed modes are enroll and retrieve", resp.Mode))
 	}

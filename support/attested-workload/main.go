@@ -5,14 +5,15 @@
 //
 // The Workload asks the Agent to initiate credential acquisition for a
 // Target. In enroll mode it generates a Credential Signing Key and a PKCS#10
-// CSR for it, has the hardware produce Evidence whose freshness input is the
-// TACRA binding value over the Freshness Handle, the Target and the CSR, and
-// enrolls the CSR with that Evidence: the X509-SVID it receives carries its
-// own key, which never left the Workload, and it verifies the chain against
-// the bundle of the trust domain. In retrieve mode it generates a Credential
-// Encryption Key, binds its public half into the Evidence the same way, and
-// opens the container the Secret Vault sealed to it: the credential never
-// crossed the Agent or the Server in the clear. It records the exchange.
+// CSR for it, has the hardware produce Evidence whose user data is the TACRA
+// binding value over the Freshness Handle, the Target, the CSR and the list
+// of acceptable algorithms, and enrolls the CSR with that Evidence: the
+// X509-SVID that it receives carries its own key, which never left the
+// Workload, and it verifies the chain against the bundle of the trust
+// domain. In retrieve mode it generates a Credential Encryption Key, binds
+// its public half into the Evidence the same way, and opens the container
+// that the Secret Vault sealed to it: the credential never crossed the Agent
+// or the Server in the clear. It records the exchange.
 //
 //	attested-workload -target spiffe://example.org [-tee sev-snp|tdx] [-out DIR]
 //	attested-workload -target spiffe://example.org -tee azure-tdx [-azurePCRs LIST]
@@ -53,13 +54,6 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// The names of ECDSA P-256 and ECDSA P-384 among the acceptable CSK
-// algorithms of the Credential Authority.
-const (
-	cskECDSAP256 = "ecdsa-p256-sha256"
-	cskECDSAP384 = "ecdsa-p384-sha384"
-)
-
 // teeAzureTDX is the -tee value of an Azure confidential VM with Intel TDX,
 // and the report provider this Workload records for it.
 const teeAzureTDX = "azure-tdx"
@@ -68,21 +62,27 @@ const teeAzureTDX = "azure-tdx"
 // holds the TDX quote.
 const azureTDXQuoteField = 1
 
-// cskAlgorithm is a CSK algorithm of this Workload: its name among the
-// acceptable CSK algorithms, the key that the Platform Plug-In generates, and
-// the signature of the CSR.
+// cskAlgorithm is a CSK algorithm of this Workload: the key that the Platform
+// Plug-in generates, and the signature of the CSR.
 type cskAlgorithm struct {
-	name      string
 	signing   platform.SigningAlgorithm
 	signature x509.SignatureAlgorithm
 }
 
-// cskAlgorithms are the CSK algorithms of this Workload in its order of
-// preference: an Enrollment uses the first that the Credential Authority
-// accepts.
-var cskAlgorithms = []cskAlgorithm{
-	{name: cskECDSAP256, signing: platform.SigningAlgorithmECDSAP256, signature: x509.ECDSAWithSHA256},
-	{name: cskECDSAP384, signing: platform.SigningAlgorithmECDSAP384, signature: x509.ECDSAWithSHA384},
+// cskAlgorithms are the CSK algorithms of this Workload, by the names that a
+// Credential Acquisition Mechanism carries in the list of acceptable
+// algorithms.
+var cskAlgorithms = map[string]cskAlgorithm{
+	constants.CSKAlgorithmECDSAP256: {signing: platform.SigningAlgorithmECDSAP256, signature: x509.ECDSAWithSHA256},
+	constants.CSKAlgorithmECDSAP384: {signing: platform.SigningAlgorithmECDSAP384, signature: x509.ECDSAWithSHA384},
+}
+
+// cekAlgorithms are the CEK algorithms of this Workload, by the names that a
+// Credential Acquisition Mechanism carries in the list of acceptable
+// algorithms.
+var cekAlgorithms = map[string]platform.EncryptionAlgorithm{
+	container.AcceptableMLKEM768P256: platform.EncryptionAlgorithmMLKEM768P256,
+	container.AcceptableDHKEMP256:    platform.EncryptionAlgorithmECDHP256,
 }
 
 // evidenceFormat is the Evidence of a back-end: its media type, and the file
@@ -276,11 +276,7 @@ func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdCha
 	}
 	switch initiation.Mode {
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_ENROLL:
-		algorithm, err := chooseCSKAlgorithm(initiation.AcceptableCsk)
-		if err != nil {
-			return fmt.Errorf("initiate: %w", err)
-		}
-		return enroll(ctx, r, client, plugin, algorithm, format, initiation, credentialType, out)
+		return enroll(ctx, r, client, plugin, format, initiation, credentialType, out)
 	case workload.CredentialAcquisitionMode_CREDENTIAL_ACQUISITION_MODE_RETRIEVE:
 		return retrieve(ctx, r, client, plugin, format, initiation, credentialType, out, vaultKey, maxValidity)
 	default:
@@ -290,9 +286,11 @@ func run(ctx context.Context, r *result, socketPath, out, vaultOriginKey, amdCha
 
 // enroll is Enroll-Credential: a Credential Signing Key, a CSR, Evidence bound
 // to the CSR, and an X509-SVID for the key.
-func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, algorithm cskAlgorithm, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string) error {
-	// 2. The Credential Signing Key and the CSR that proves possession of it.
-	csk, err := plugin.GenerateCSK(algorithm.signing)
+func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string) error {
+	// 2. The Credential Signing Key, for the first algorithm on the list of
+	// acceptable algorithms that this Workload supports, and the CSR that
+	// proves possession of it.
+	csk, algorithm, err := generateCSK(plugin, initiation.AcceptableCsk)
 	if err != nil {
 		return fmt.Errorf("csk: %w", err)
 	}
@@ -310,8 +308,9 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 	}
 	r.CSRSHA256 = sha256Hex(csr)
 
-	// 3. Evidence bound to the Handle, the Target and the CSR: the hardware
-	// report whose report data is the binding value.
+	// 3. Evidence bound to the Handle, the Target, the CSR and the list of
+	// acceptable algorithms: the hardware report whose report data is the
+	// binding value.
 	evidence, err := plugin.GenerateEvidence(platform.EvidenceRequest{
 		FreshnessKind:   platform.FreshnessKind(initiation.FreshnessKind),
 		FreshnessHandle: initiation.FreshnessHandle,
@@ -319,11 +318,12 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 		CSR:             csr,
 		BoundKeyUse:     platform.BoundKeyUseSign,
 		Target:          r.Target,
+		Ciphers:         initiation.AcceptableCsk,
 	})
 	if err != nil {
 		return fmt.Errorf("generating Evidence: %w", err)
 	}
-	bv := platform.BindingValue(initiation.FreshnessHandle, r.Target, csr)
+	bv := platform.BindingValue(initiation.FreshnessHandle, r.Target, csr, initiation.AcceptableCsk)
 	r.BindingValueHex = hex.EncodeToString(bv[:])
 	r.EvidenceBytes = len(evidence.Token)
 	r.EvidenceMediaType = evidence.MediaType
@@ -405,50 +405,33 @@ func enroll(ctx context.Context, r *result, client *workloadapi.Client, plugin p
 // the Secret Vault accepts, Evidence bound to its public half, and the
 // container the Secret Vault sealed to it, opened here and nowhere else.
 func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin platform.Plugin, format evidenceFormat, initiation *workload.InitiateCredentialAcquisitionResponse, credentialType workload.CredentialType, out string, vaultKey *ecdsa.PublicKey, maxValidity time.Duration) error {
-	// 2. The Credential Encryption Key, for the first suite of the Secret Vault
-	// that this Workload supports: the hybrid MLKEM768-P256 first, then P-256.
-	var alg platform.EncryptionAlgorithm
-	var suite container.Suite
-	for _, token := range initiation.AcceptableCek {
-		s, ok := container.SuiteOf(token)
-		if !ok {
-			continue
-		}
-		switch s {
-		case container.SuiteMLKEM768P256:
-			alg = platform.EncryptionAlgorithmMLKEM768P256
-		case container.SuiteDHKEMP256:
-			alg = platform.EncryptionAlgorithmECDHP256
-		}
-		suite = s
-		break
-	}
-	if alg == platform.EncryptionAlgorithmUnspecified {
-		return fmt.Errorf("initiate: the Secret Vault seals to %v, none of which this Workload opens", initiation.AcceptableCek)
-	}
-	r.Suite = suite.KEM + "+" + suite.KDF + "+" + suite.AEAD
-	cek, err := plugin.GenerateCEK(alg)
+	// 2. The Credential Encryption Key, for the first algorithm on the list of
+	// acceptable algorithms that this Workload supports.
+	cek, algorithm, err := generateCEK(plugin, initiation.AcceptableCek)
 	if err != nil {
 		return fmt.Errorf("cek: %w", err)
 	}
+	r.Suite = algorithm
 	cekPub, err := platform.CEKPub(cek.Public())
 	if err != nil {
 		return fmt.Errorf("cek: %w", err)
 	}
 	r.CEKPubBytes = len(cekPub)
 
-	// 3. Evidence bound to the Handle, the Target and CEKpub.
+	// 3. Evidence bound to the Handle, the Target, CEKpub and the list of
+	// acceptable algorithms.
 	evidence, err := plugin.GenerateEvidence(platform.EvidenceRequest{
 		FreshnessKind:   platform.FreshnessKind(initiation.FreshnessKind),
 		FreshnessHandle: initiation.FreshnessHandle,
 		BoundKey:        cek.Public(),
 		BoundKeyUse:     platform.BoundKeyUseEncrypt,
 		Target:          r.Target,
+		Ciphers:         initiation.AcceptableCek,
 	})
 	if err != nil {
 		return fmt.Errorf("generating Evidence: %w", err)
 	}
-	bv := platform.BindingValue(initiation.FreshnessHandle, r.Target, cekPub)
+	bv := platform.BindingValue(initiation.FreshnessHandle, r.Target, cekPub, initiation.AcceptableCek)
 	r.BindingValueHex = hex.EncodeToString(bv[:])
 	r.EvidenceBytes = len(evidence.Token)
 	r.EvidenceMediaType = evidence.MediaType
@@ -526,17 +509,56 @@ func retrieve(ctx context.Context, r *result, client *workloadapi.Client, plugin
 	return os.WriteFile(filepath.Join(out, format.file), evidence.Token, 0o644) //nolint:gosec // the Evidence is public material
 }
 
-// chooseCSKAlgorithm returns the first CSK algorithm of this Workload that the
-// Credential Authority accepts.
-func chooseCSKAlgorithm(acceptable []string) (cskAlgorithm, error) {
-	names := make([]string, 0, len(cskAlgorithms))
-	for _, algorithm := range cskAlgorithms {
-		if slices.Contains(acceptable, algorithm.name) {
-			return algorithm, nil
-		}
-		names = append(names, algorithm.name)
+// generateCSK generates the CSK for the first algorithm on the list of
+// acceptable algorithms that this Workload supports, as TACRA requires of the
+// Attester, and returns that algorithm with the key. It passes over a name
+// that the Workload does not know and an algorithm that the Platform Plug-in
+// does not support. It is an error when the list is empty, or when the
+// Workload does not support any algorithm on the list: the exchange does not
+// continue.
+func generateCSK(plugin platform.Plugin, ciphers []string) (*platform.KeyPair, cskAlgorithm, error) {
+	if len(ciphers) == 0 {
+		return nil, cskAlgorithm{}, errors.New("the Credential Authority does not name any CSK algorithm")
 	}
-	return cskAlgorithm{}, fmt.Errorf("the Credential Authority accepts %v, this Workload signs with %v", acceptable, names)
+	for _, name := range ciphers {
+		algorithm, known := cskAlgorithms[name]
+		if !known {
+			continue
+		}
+		csk, err := plugin.GenerateCSK(algorithm.signing)
+		switch {
+		case errors.Is(err, platform.ErrUnsupportedSigningAlgorithm):
+			continue
+		case err != nil:
+			return nil, cskAlgorithm{}, err
+		}
+		return csk, algorithm, nil
+	}
+	return nil, cskAlgorithm{}, fmt.Errorf("the Credential Authority accepts %q, and this Workload does not support any of them", ciphers)
+}
+
+// generateCEK generates the CEK for the first algorithm on the list of
+// acceptable algorithms that this Workload supports, and returns the name of
+// that algorithm with the key. It follows the same rule as generateCSK.
+func generateCEK(plugin platform.Plugin, ciphers []string) (*platform.KeyPair, string, error) {
+	if len(ciphers) == 0 {
+		return nil, "", errors.New("the Secret Vault does not name any CEK algorithm")
+	}
+	for _, name := range ciphers {
+		algorithm, known := cekAlgorithms[name]
+		if !known {
+			continue
+		}
+		cek, err := plugin.GenerateCEK(algorithm)
+		switch {
+		case errors.Is(err, platform.ErrUnsupportedEncryptionAlgorithm):
+			continue
+		case err != nil:
+			return nil, "", err
+		}
+		return cek, name, nil
+	}
+	return nil, "", fmt.Errorf("the Secret Vault accepts %q, and this Workload does not support any of them", ciphers)
 }
 
 // parsePCRs reads the PCR indexes of -azurePCRs, separated by commas; an
